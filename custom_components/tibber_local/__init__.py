@@ -277,7 +277,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             # calling self.bridge.check_and_apply_fw_version() will evaluate if the NEW
             # fw is active
             self._use_classic = True
-            self._integration_update_interval_in_seconds = config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            self._integration_update_interval_in_seconds = int(config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
             super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=self._integration_update_interval_in_seconds))
 
     async def call_later_update_device_registry(self, now:Any):
@@ -432,9 +432,10 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         try:
             if not self._use_classic:
-                if (self.bridge._ws_LAST_NEW_DATA_NOTIFY + self._integration_update_interval_in_seconds) < time_module.time():
+                last_update_delta_in_seconds = int((time_module.time() - self.bridge._ws_LAST_NEW_DATA_NOTIFY))
+                if last_update_delta_in_seconds > self._integration_update_interval_in_seconds:
                     # right now with new FW the websocket is not deliver any data - must check later how to solve this...
-                    _LOGGER.debug(f"_async_update_data(): called - new FW active websocket does not provide any data")
+                    _LOGGER.debug(f"_async_update_data(): called - new FW active websocket did not provide new data [last ws data read was {last_update_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
                     await self.bridge.update()
                 else:
                     _LOGGER.debug(f"_async_update_data(): called - (but websocket is active - and data read is active)")
