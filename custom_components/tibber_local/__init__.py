@@ -1,5 +1,5 @@
 import logging
-import time
+import time as time_module
 from datetime import timedelta
 from numbers import Number
 from typing import Final, Any
@@ -50,6 +50,8 @@ from .const import (
     OBIS_DATA_KEY,
     NODES_KEY,
     METRICS_KEY,
+    INTERNAL,
+    INTERNAL_UPDATING,
     NODE_METRICS_CLASSIC,
     NODE_METRIC_PREFIX,
     NODE_METRIC_MAP_CLASSIC,
@@ -411,7 +413,8 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 self.async_set_updated_data({
                     OBIS_DATA_KEY: self.bridge._obis_values,
                     NODES_KEY: self.bridge._nodes_data,
-                    METRICS_KEY: self.bridge._metrics_data
+                    METRICS_KEY: self.bridge._metrics_data,
+                    INTERNAL: {INTERNAL_UPDATING: self.bridge.is_datastream_alive()}
                 })
 
             except BaseException as exception:
@@ -429,7 +432,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         try:
             if not self._use_classic:
-                if self.bridge._ws_LAST_NEW_DATA_NOTIFY + self._integration_update_interval_in_seconds < time.time():
+                if (self.bridge._ws_LAST_NEW_DATA_NOTIFY + self._integration_update_interval_in_seconds) < time_module.time():
                     # right now with new FW the websocket is not deliver any data - must check later how to solve this...
                     _LOGGER.debug(f"_async_update_data(): called - new FW active websocket does not provide any data")
                     await self.bridge.update()
@@ -460,6 +463,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 OBIS_DATA_KEY: self.bridge._obis_values,
                 NODES_KEY: self.bridge._nodes_data,
                 METRICS_KEY: self.bridge._metrics_data,
+                INTERNAL: {INTERNAL_UPDATING: self.bridge.is_datastream_alive()}
             }
 
         except UpdateFailed as exception:
@@ -626,6 +630,12 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
             return self._get_string_internal(tag.key)
 
+        if tag.section == INTERNAL:
+            internal_dict = self.data.get(INTERNAL, {})
+            if tag.key in internal_dict:
+                return internal_dict[tag.key]
+            else:
+                _LOGGER.info(f"get_sensor_value() could not find '{tag.key}' in INTERNAL: {internal_dict}")
         return None
 
 

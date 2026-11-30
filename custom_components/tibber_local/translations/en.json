@@ -177,6 +177,11 @@
                     "state": {
                       "on": "Connected",
                       "off": "Disconnected"
+                    }},
+      "updating":  {"name": "Activity",
+                    "state": {
+                      "on": "updating",
+                      "off": "no updates (in last 30 minutes)"
                     }}
     }
   }

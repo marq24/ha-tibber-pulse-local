@@ -219,6 +219,11 @@
                     "state": {
                       "on": "verbunden",
                       "off": "getrennt"
+                    }},
+      "updating":  {"name": "Aktivität",
+                    "state": {
+                      "on": "Daten werden empfangen",
+                      "off": "keine Aktualisierung (in den letzten 30 min)"
                     }}
     }
   }

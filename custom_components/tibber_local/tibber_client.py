@@ -3,9 +3,10 @@ import json
 import logging
 import random
 import re
-import time
+import time as time_module
 import base64
 from asyncio import CancelledError
+from numbers import Number
 from typing import Final
 
 import aiohttp
@@ -30,6 +31,8 @@ from .const import (
     OBIS_DATA_KEY,
     NODES_KEY,
     METRICS_KEY,
+    INTERNAL,
+    INTERNAL_UPDATING
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -221,7 +224,6 @@ class TibberLocalBridge:
         self._metrics_data = {}
         self._nodes_data = {}
         self._obis_values = {}
-        #self._obis_values_by_short = {}
 
         self._fallback_usage_counter = 0
         self._use_fallback_by_default = False
@@ -230,6 +232,8 @@ class TibberLocalBridge:
         else:
             self.MAX_READ_RETRIES = 1
 
+        # main-data-change-observer...
+        self._DATA_TRACKER = {}
         self._coordinator = coordinator
 
     @property
@@ -312,7 +316,7 @@ class TibberLocalBridge:
 
                                 # storing the values for later use...
                                 self._nodes_data = a_node_obj
-                                self._LAST_NODES_UPDATE = time.time()
+                                self._LAST_NODES_UPDATE = time_module.time()
 
                 except Exception as exc:
                     if res.status == 401:
@@ -431,6 +435,33 @@ class TibberLocalBridge:
             except BaseException as exc:
                 _LOGGER.warning(f"access to bridge failed with exception: {type(exc).__name__} - {exc}")
 
+    def _verify_obis_reading(self, entry: SmlListEntry, new_ts):
+        try:
+            if isinstance(entry.value, Number):
+                new_val = float(entry.value)
+                tracker_obj = self._DATA_TRACKER.get(entry.obis.obis_short)
+                if tracker_obj is None:
+                    self._DATA_TRACKER[entry.obis.obis_short] = {"value": new_val, "ts": new_ts}
+                elif new_val != tracker_obj["value"]:
+                    self._DATA_TRACKER[entry.obis.obis_short] = {"value": new_val, "ts": new_ts}
+
+        except Exception as exc:
+            _LOGGER.debug(f"_verify_obis_reading(): could not verify OBIS reading for entry: {entry} - Exception: {type(exc).__name__} - {exc}")
+
+    def is_datastream_alive(self) -> bool:
+        # we consider the datastream alive, if we have received a new OBIS reading in the last 30 minutes
+        if len(self._DATA_TRACKER) == 0:
+            return False
+
+        now_ts = time_module.time()
+        for a_tracker_obj in self._DATA_TRACKER.values():
+            # so soon as one of the tracked obis values has changed in the past 30min...
+            if (now_ts - a_tracker_obj["ts"]) < 1800:
+                #_LOGGER.info(f"updated: {a_tracker_obj} - {self._DATA_TRACKER}")
+                return True
+
+        return False
+
     async def mode_99_read_plaintext(self, plaintext: str, retry_count: int, log_payload: bool):
         try:
             temp_obis_values = []
@@ -511,10 +542,12 @@ class TibberLocalBridge:
 
             if len(temp_obis_values) > 0:
                 self._obis_values = {}
-                #self._obis_values_by_short = {}
+                new_ts = time_module.time()
                 for entry in temp_obis_values:
                     self._obis_values[entry.obis] = entry
-                    #self._obis_values_by_short[entry.obis.obis_short] = entry
+                    # we keep track of the last read value for this OBIS code, so we can detect
+                    # changes in the main-data-change-observer
+                    self._verify_obis_reading(entry, new_ts)
 
         except Exception as exc:
             if not self.ignore_parse_errors:
@@ -530,6 +563,7 @@ class TibberLocalBridge:
             _LOGGER.debug(f"mode 10 payload: {data}")
 
         if isinstance(data, dict) and data.get("$type") == "imp_data":
+            new_ts = time_module.time()
             kw = data.get("kw")
             if kw is not None:
                 # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
@@ -540,6 +574,9 @@ class TibberLocalBridge:
                 entry.scaler = 0
                 entry.value = kw * 1000
                 temp_obis_values[entry.obis] = entry
+                # we keep track of the last read value for this OBIS code, so we can detect
+                # changes in the main-data-change-observer
+                self._verify_obis_reading(entry, new_ts)
 
             kwh = data.get("kwh")
             if kwh is not None:
@@ -549,6 +586,9 @@ class TibberLocalBridge:
                 entry.scaler = 0
                 entry.value = kwh * 1000
                 temp_obis_values[entry.obis] = entry
+                # we keep track of the last read value for this OBIS code, so we can detect
+                # changes in the main-data-change-observer
+                self._verify_obis_reading(entry, new_ts)
         else:
             _LOGGER.debug(f"mode_10_read_json_impressions_ambient(): unexpected payload: {data}")
 
@@ -608,9 +648,12 @@ class TibberLocalBridge:
                 # if we have a list of SML entries, we can process them
                 if sml_list is not None and len(sml_list) > 0:
                     self._obis_values = {}
+                    new_ts = time_module.time()
                     for entry in sml_list:
                         self._obis_values[entry.obis] = entry
-                        #self._obis_values_by_short[entry.obis.obis_short] = entry
+                        # we keep track of the last read value for this OBIS code, so we can detect
+                        # changes in the main-data-change-observer
+                        self._verify_obis_reading(entry, new_ts)
 
         except (CrcError, BaseException) as exc:
             if not self.ignore_parse_errors:
@@ -634,8 +677,8 @@ class TibberLocalBridge:
 
         # only request every 30 minutes (= 30 * 60sec) for new meta_data...
         to_wait_till = self._LAST_NODE_METRICS_UPDATE + 1800
-        if to_wait_till > time.time():
-            #_LOGGER.debug(f"updated_tibber_metrics_if_needed(): no update required [wait for: {round((to_wait_till - time.time())/60, 1)} min]")
+        if to_wait_till > time_module.time():
+            #_LOGGER.debug(f"updated_tibber_metrics_if_needed(): no update required [wait for: {round((to_wait_till - time_module.time())/60, 1)} min]")
             return
 
         self._node_metrics_update_is_running = True
@@ -658,7 +701,7 @@ class TibberLocalBridge:
         finally:
             # we also mark failed attempts - so a bridge that does not provide any metrics will not be
             # requested with every update cycle
-            self._LAST_NODE_METRICS_UPDATE = time.time()
+            self._LAST_NODE_METRICS_UPDATE = time_module.time()
             self._node_metrics_update_is_running = False
 
     async def updated_tibber_nodes_if_needed(self, log_payload: bool = False):
@@ -667,8 +710,8 @@ class TibberLocalBridge:
 
         # only request every 2 minutes (= 2 * 60sec) for new meta_data...
         to_wait_till = self._LAST_NODES_UPDATE + 120
-        if to_wait_till > time.time():
-            #_LOGGER.debug(f"updated_tibber_metrics_if_needed(): no update required [wait for: {round((to_wait_till - time.time())/60, 1)} min]")
+        if to_wait_till > time_module.time():
+            #_LOGGER.debug(f"updated_tibber_metrics_if_needed(): no update required [wait for: {round((to_wait_till - time_module.time())/60, 1)} min]")
             return
 
         self.nodes_update_is_running = True
@@ -695,7 +738,7 @@ class TibberLocalBridge:
         finally:
             # we also mark failed attempts - so a bridge that does not provide any metrics will not be
             # requested with every update cycle
-            self._LAST_NODES_UPDATE = time.time()
+            self._LAST_NODES_UPDATE = time_module.time()
             self.nodes_update_is_running = False
 
     async def _ws_handle_binary_message(self, binary_data) -> bool:
@@ -857,7 +900,7 @@ class TibberLocalBridge:
                 self.ws_obj = ws
                 _LOGGER.info(f"ws_connect_classic(): connected to websocket: {self.url_ws} - in COM MODE: {self._com_mode}")
                 async for msg in ws:
-                    self._ws_LAST_UPDATE = time.time()
+                    self._ws_LAST_UPDATE = time_module.time()
                     new_data_arrived = False
 
                     # self._com_mode == MODE_3_SML_1_04
@@ -991,7 +1034,7 @@ class TibberLocalBridge:
 
                 # If FIN bit is set, the full message has been received
                 if is_fin:
-                    await self.handle_buffer(bytes(message_buffer))
+                    await self.handle_buffer_2026_09(bytes(message_buffer))
                     message_buffer.clear()
 
         except asyncio.IncompleteReadError:
@@ -1008,8 +1051,8 @@ class TibberLocalBridge:
                 self.ws_writer = None
                 self.ws_reader = None
 
-    async def handle_buffer(self, buffer):
-        self._ws_LAST_UPDATE = time.time()
+    async def handle_buffer_2026_09(self, buffer):
+        self._ws_LAST_UPDATE = time_module.time()
         new_data_arrived = False
         try:
             new_data_arrived = await self._ws_handle_binary_message(buffer)
@@ -1023,31 +1066,28 @@ class TibberLocalBridge:
 
     def _ws_notify_for_new_data(self):
         if self._ws_debounced_update_task is not None and not self._ws_debounced_update_task.done():
-            # an already scheduled task will pick up the latest data by itself...
-            # so there is no need to cancel it
-            #self._ws_debounced_update_task.cancel()
-            # there is already a data debouncer running, so we simply wait, till that
-            # one is doing the job...
             return
         else:
             self._ws_debounced_update_task = asyncio.create_task(self._ws_debounce_coordinator_update())
 
     async def _ws_debounce_coordinator_update(self):
         if self._coordinator is not None:
-            elapsed = time.time() - self._ws_LAST_NEW_DATA_NOTIFY
+            elapsed = time_module.time() - self._ws_LAST_NEW_DATA_NOTIFY
             if elapsed < 1:
                 sec_to_sleep = 1 - elapsed
                 #_LOGGER.debug(f"_ws_debounce_coordinator_update(): sleeping for {sec_to_sleep} seconds before notifying for updated data")
                 await asyncio.sleep(sec_to_sleep)
 
             if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug(f"{self.url_ws} received: {gen_log_list(self._obis_values)}")
+                _LOGGER.debug(f"_ws_debounce_coordinator_update(): {self.url_ws} received: {gen_log_list(self._obis_values)}")
+
+            self._ws_LAST_NEW_DATA_NOTIFY = time_module.time()
             self._coordinator.async_set_updated_data({
                 OBIS_DATA_KEY: self._obis_values,
                 NODES_KEY: self._nodes_data,
-                METRICS_KEY: self._metrics_data
+                METRICS_KEY: self._metrics_data,
+                INTERNAL: {INTERNAL_UPDATING: self.is_datastream_alive()}
             })
-            self._ws_LAST_NEW_DATA_NOTIFY = time.time()
 
     async def ws_close(self, ws):
         """Close the WebSocket connection cleanly."""
@@ -1099,8 +1139,8 @@ class TibberLocalBridge:
             _LOGGER.error(f"ws_close_and_prepare_to_terminate(): Error: {type(e).__name__} - {e}")
 
     def ws_check_last_update(self) -> bool:
-        if self._ws_LAST_UPDATE + 50 > time.time():
-            _LOGGER.debug(f"ws_check_last_update(): all good! [last update: {int(time.time()-self._ws_LAST_UPDATE)} sec ago]")
+        if self._ws_LAST_UPDATE + 50 > time_module.time():
+            _LOGGER.debug(f"ws_check_last_update(): all good! [last update: {int(time_module.time()-self._ws_LAST_UPDATE)} sec ago]")
             return True
         else:
             _LOGGER.info(f"ws_check_last_update(): force reconnect...")

@@ -1,7 +1,8 @@
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Callable
 
 from homeassistant.components.binary_sensor import BinarySensorEntityDescription
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntityDescription,
@@ -60,6 +61,8 @@ ENUM_IMPLEMENTATIONS: Final = [MODE_3_SML_1_04, MODE_10_ImpressionsAmbient, MODE
 OBIS_DATA_KEY: Final = "obis_data"
 METRICS_KEY: Final = "metrics"
 NODES_KEY: Final = "nodes"
+INTERNAL: Final = "internal"
+INTERNAL_UPDATING: Final = "updating"
 
 UNKNOWN_SERIAL: Final = "UNKNOWN_SERIAL"
 
@@ -133,7 +136,7 @@ class SensorTag:
     section: str
     divide_by_1000: bool = False
     aliases: list[str] | None = None
-
+    #should_add: Callable | None = None
 
 @dataclass(frozen=True)
 class ExtSensorEntityDescription(SensorEntityDescription):
@@ -755,6 +758,13 @@ BINARY_SENSOR_TYPES = [
         name="available",
         icon="mdi:lan-connect",
         icon_off="mdi:lan-disconnect",
+        entity_category=EntityCategory.DIAGNOSTIC
+    ),
+    ExtBinarySensorEntityDescription.from_tag(
+        tag=SensorTag(key=INTERNAL_UPDATING, section=INTERNAL),
+        name=INTERNAL_UPDATING,
+        icon="mdi:check-circle-outline",
+        icon_off="mdi:alert-circle-outline",
         entity_category=EntityCategory.DIAGNOSTIC
     ),
 ]

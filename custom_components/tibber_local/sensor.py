@@ -16,6 +16,7 @@ from .const import (
     OBIS_DATA_KEY,
     NODES_KEY,
     METRICS_KEY,
+    INTERNAL
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,6 +56,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
             if description.tag.aliases:
                 keys_to_check.extend(description.tag.aliases)
             should_add = any(sensor_key in available_sensors for sensor_key in keys_to_check)
+        elif description.tag.section == INTERNAL:
+            # internal tags should be always added
+            should_add = True
 
         if should_add:
             entities.append(TibberLocalSensor(coordinator, description))
