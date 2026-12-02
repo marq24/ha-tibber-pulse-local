@@ -103,6 +103,48 @@ However, **please note that the integration currently supports only one WebSocke
 
 More about [multiple Pulse devices can be found in the Issue #120](https://github.com/marq24/ha-tibber-pulse-local/issues/120).
 
+## Bridge LED control (this fork)
+
+> This section documents an addition that only exists in this fork
+> ([dionysm/better-tibber](https://github.com/dionysm/better-tibber)), not in the
+> upstream integration.
+
+This fork adds a `light` entity **"Bridge LED"** that lets you control the LED on the
+Tibber Pulse Bridge from Home Assistant:
+
+- **color** (RGB) and **brightness**
+- **on / off** (off restores the last color when switched on again)
+- effect **"Firmware status"** – hand the LED back to the firmware (blue when connected)
+
+The LED is controlled over the bridge's local HTTP console (`POST /console.json`,
+parameters `led_color_ondemand` (32), `bespoke_led_color` (31), `led_bright` (18)).
+The integration never reads any other parameter, so secrets (certificates, keys,
+passwords) are never requested. Changes apply live and are written to the bridge flash
+with a short debounce so they survive a bridge reboot.
+
+### Important: the LED only reacts while the bridge is "connected"
+
+The bridge firmware runs a hidden offline animation whenever it has **no MQTT
+connection**, and that animation overrides the LED parameters. Home Assistant will
+happily accept your commands, but you will only *see* the custom color once the bridge
+has an active MQTT connection. This is a firmware behaviour and cannot be disabled via
+any parameter.
+
+For most users the bridge is online via the Tibber cloud, so nothing extra is needed.
+If you deliberately keep the bridge offline (no internet), you can point it at a **local
+MQTT broker** instead – e.g. the Home Assistant *Mosquitto broker* add-on – so the
+firmware believes it is connected:
+
+1. Give the add-on a dedicated TLS listener for the bridge (own CA, anonymous on that
+   listener only; the bridge sends no username/password and always uses TLS, even on
+   port 1883). Use `per_listener_settings true` so your existing listener keeps its auth.
+2. Point the bridge's `ca_cert`, `mqtt_url` and `mqtt_port` at that listener.
+
+Redirecting the bridge to a local broker is a **one-time, manual** device change and is
+intentionally **not** part of this integration – it is a deep, risky change to the
+device configuration. The integration only controls the LED; it never touches the
+bridge's MQTT/certificate settings.
+
 ## Contributing
 
 Bug reports, technical findings and contributions are welcome.
