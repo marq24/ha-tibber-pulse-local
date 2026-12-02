@@ -225,6 +225,15 @@
                       "on": "Daten werden empfangen",
                       "off": "keine Aktualisierung (in den letzten 30 min)"
                     }}
+    },
+    "light": {
+      "bridge_led": {"name": "Bridge-LED",
+                     "state_attributes": {
+                       "effect": {"state": {"off": "Eigene Farbe", "status": "Firmware-Status"}},
+                       "last_color": {"name": "Letzte Farbe"},
+                       "led_bright_divisor": {"name": "Helligkeits-Teiler"},
+                       "bridge_mqtt_connected": {"name": "Bridge-MQTT verbunden"}
+                     }}
     }
   }
 }

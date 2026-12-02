@@ -33,7 +33,11 @@ from .const import (
     NODES_KEY,
     METRICS_KEY,
     INTERNAL,
-    INTERNAL_UPDATING
+    INTERNAL_UPDATING,
+    CONSOLE_ALLOWED_PARAMS,
+    LED_PARAM_BRIGHT,
+    LED_PARAM_COLOR,
+    LED_PARAM_ONDEMAND
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +70,13 @@ def format_entry_short(entry: SmlListEntry) -> str:
 
 def find_unit_int_from_string(unit_str: str) -> int | None:
     return UNIT_CODE_BY_NAME.get(unit_str)
+
+class TibberConsoleError(Exception):
+    """A bridge console command did not succeed. code '0x1' = invalid value, '0x2' = unknown parameter."""
+    def __init__(self, cmd: str, code: str | None, detail: str | None = None):
+        self.cmd = cmd
+        self.code = code
+        super().__init__(f"console command '{cmd}' failed: {detail or ('error code ' + code if code else 'unknown error')}")
 
 def clean_host(host_input):
         # Ensure it looks like a URL so urlparse can handle it
@@ -183,6 +194,9 @@ class TibberLocalBridge:
             self.url_status: Final = f"http://{a_host}/status.json"
             self._test_data = None
 
+            # undocumented bridge console (used for the LED parameters)
+            self.url_console: Final = f"http://{a_host}/console.json"
+
             # still existing also in new FW...
             self.url_mode: Final = f"http://{a_host}/node_params.json?node_id={node_num}"
 
@@ -238,6 +252,9 @@ class TibberLocalBridge:
         self._DATA_TRACKER = {}
         self._coordinator = coordinator
 
+        # the bridge is a small ESP32 - we never send console commands in parallel
+        self._console_lock = asyncio.Lock()
+
     @property
     def use_classic(self):
         return self._use_classic
@@ -265,6 +282,73 @@ class TibberLocalBridge:
         except Exception as err:
             _LOGGER.warning(f"_check_api_endpoint(): Failed to reach API endpoint {url}: {err}")
             return False
+
+    # ----------------------------------------------------------------------------------------------
+    # Bridge console ('POST /console.json', multipart field 'cmd', plaintext answer). Only the LED
+    # parameters (CONSOLE_ALLOWED_PARAMS) can be read or written - secrets are never requested.
+    # ----------------------------------------------------------------------------------------------
+    async def _console(self, cmd: str) -> str:
+        with aiohttp.MultipartWriter("form-data") as mp_writer:
+            part = mp_writer.append(cmd)
+            part.set_content_disposition("form-data", name="cmd")
+
+        async with self._console_lock:
+            async with self.web_session.post(self.url_console, data=mp_writer, headers=self.REQ_HEADERS_BASIC_AUTH,
+                                             ssl=False, timeout=aiohttp.ClientTimeout(total=10)) as response:
+                response.raise_for_status()
+                return await response.text()
+
+    @staticmethod
+    def _console_check(cmd: str, output: str) -> str:
+        if "executed successfully" in output:
+            return output
+        match = re.search(r"error code: (0x[0-9a-fA-F]+)", output)
+        raise TibberConsoleError(cmd, match.group(1) if match else None)
+
+    async def console_param_get(self, param_id: int) -> str:
+        if param_id not in CONSOLE_ALLOWED_PARAMS:
+            raise ValueError(f"console_param_get(): parameter {param_id} is not allowed")
+        cmd = f"param_get {param_id}"
+        output = self._console_check(cmd, await self._console(cmd))
+        # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
+        match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
+        if match is None:
+            raise TibberConsoleError(cmd, None, "unexpected answer format")
+        return match.group(1).strip()
+
+    async def console_param_set(self, param_id: int, value: str):
+        if param_id not in CONSOLE_ALLOWED_PARAMS:
+            raise ValueError(f"console_param_set(): parameter {param_id} is not allowed")
+        value = str(value)
+        if not re.fullmatch(r"[A-Za-z0-9,]+", value):
+            raise ValueError(f"console_param_set(): invalid value '{value}'")
+        cmd = f"param_set {param_id} {value}"
+        self._console_check(cmd, await self._console(cmd))
+        _LOGGER.debug(f"console_param_set(): {cmd} - OK")
+
+    async def console_param_store(self):
+        cmd = "param_store"
+        self._console_check(cmd, await self._console(cmd))
+        _LOGGER.debug(f"console_param_store(): OK")
+
+    async def console_mqtt_connected(self) -> bool | None:
+        cmd = "mqtt"
+        output = self._console_check(cmd, await self._console(cmd))
+        match = re.search(r"mqtt\.connected:\s*(\w+)", output)
+        return match.group(1).lower() == "true" if match else None
+
+    async def led_read(self) -> dict:
+        """Returns {'ondemand': bool, 'color': (r, g, b), 'bright': int, 'mqtt_connected': bool|None}"""
+        ondemand = (await self.console_param_get(LED_PARAM_ONDEMAND)).lower() == "true"
+        color = tuple(int(c) for c in (await self.console_param_get(LED_PARAM_COLOR)).split(","))
+        if len(color) != 3:
+            raise TibberConsoleError(f"param_get {LED_PARAM_COLOR}", None, f"unexpected color value: {color}")
+        bright = int(await self.console_param_get(LED_PARAM_BRIGHT))
+        try:
+            mqtt_connected = await self.console_mqtt_connected()
+        except TibberConsoleError:
+            mqtt_connected = None
+        return {"ondemand": ondemand, "color": color, "bright": bright, "mqtt_connected": mqtt_connected}
 
     async def check_and_apply_fw_version(self):
         use_new_fw_code = False

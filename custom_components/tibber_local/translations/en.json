@@ -183,6 +183,15 @@
                       "on": "updating",
                       "off": "no updates (in last 30 minutes)"
                     }}
+    },
+    "light": {
+      "bridge_led": {"name": "Bridge LED",
+                     "state_attributes": {
+                       "effect": {"state": {"off": "Custom color", "status": "Firmware status"}},
+                       "last_color": {"name": "Last color"},
+                       "led_bright_divisor": {"name": "Brightness divisor"},
+                       "bridge_mqtt_connected": {"name": "Bridge MQTT connected"}
+                     }}
     }
   }
 }

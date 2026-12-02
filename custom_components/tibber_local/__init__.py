@@ -76,7 +76,7 @@ from .tibber_client import TibberLocalBridge
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.LIGHT, Platform.SENSOR]
 WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(seconds=64)
 MASKED_KEYS: Final = ("host", "password")
 

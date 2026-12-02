@@ -64,6 +64,16 @@ NODES_KEY: Final = "nodes"
 INTERNAL: Final = "internal"
 INTERNAL_UPDATING: Final = "updating"
 
+# Bridge LED (set via the undocumented bridge console 'POST /console.json'). The LED parameters
+# only have a visible effect while the bridge has an active MQTT (cloud) connection - without one
+# the firmware shows its offline animation.
+LED_PARAM_BRIGHT: Final = 18        # led_bright: inverse divisor, 1 = brightest, 8 = default, 255 = darkest
+LED_PARAM_COLOR: Final = 31         # bespoke_led_color: "r,g,b"
+LED_PARAM_ONDEMAND: Final = 32      # led_color_ondemand: TRUE = bespoke color, FALSE = firmware status color
+# the console client refuses every other parameter (so secrets like certificates/keys are never read)
+CONSOLE_ALLOWED_PARAMS: Final = {LED_PARAM_BRIGHT, LED_PARAM_COLOR, LED_PARAM_ONDEMAND}
+LED_STORE_DELAY_SECONDS: Final = 30 # debounce 'param_store' (flash write) after LED changes
+
 UNKNOWN_SERIAL: Final = "UNKNOWN_SERIAL"
 
 DEFAULT_OBIS_CODES: Final = ["0100010800ff", "0100100700ff"]
