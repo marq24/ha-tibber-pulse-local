@@ -434,7 +434,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                     OBIS_DATA_KEY: self.bridge._obis_values,
                     NODES_KEY: self.bridge._nodes_data,
                     METRICS_KEY: self.bridge._metrics_data,
-                    INTERNAL: {INTERNAL_UPDATING: self.bridge.is_datastream_alive()}
+                    INTERNAL: {INTERNAL_UPDATING: await self.bridge.is_datastream_alive()}
                 })
 
             except BaseException as exception:
@@ -454,7 +454,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             should_call_update = True
             if self._use_websocket_in_config:
                 max_data_age_in_seconds = min(int(self._integration_update_interval_in_seconds * 1.5), 60)
-                if self.bridge.is_datastream_alive(delay=max_data_age_in_seconds):
+                if await self.bridge.is_datastream_alive(delay=max_data_age_in_seconds):
                     _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic} - skipped [datastream is alive [not older then {max_data_age_in_seconds} sec - configured interval is: {self._integration_update_interval_in_seconds} sec]")
                     should_call_update = False
                 else:
@@ -475,7 +475,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 OBIS_DATA_KEY: self.bridge._obis_values,
                 NODES_KEY: self.bridge._nodes_data,
                 METRICS_KEY: self.bridge._metrics_data,
-                INTERNAL: {INTERNAL_UPDATING: self.bridge.is_datastream_alive()}
+                INTERNAL: {INTERNAL_UPDATING: await self.bridge.is_datastream_alive()}
             }
 
         except UpdateFailed as exception:

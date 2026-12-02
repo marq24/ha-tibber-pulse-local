@@ -3,7 +3,6 @@ import json
 import logging
 import random
 import re
-import threading
 import time as time_module
 import base64
 from asyncio import CancelledError
@@ -234,7 +233,7 @@ class TibberLocalBridge:
             self.MAX_READ_RETRIES = 1
 
         # main-data-change-observer...
-        self._DATA_TRACKER_lock = threading.Lock()
+        self._DATA_TRACKER_lock = asyncio.Lock()
         self._DATA_TRACKER = {}
         self._coordinator = coordinator
 
@@ -452,9 +451,9 @@ class TibberLocalBridge:
         except Exception as exc:
             _LOGGER.debug(f"_verify_obis_reading(): could not verify OBIS reading for entry: {entry} - Exception: {type(exc).__name__} - {exc}")
 
-    def is_datastream_alive(self, delay:int=1800) -> bool:
+    async def is_datastream_alive(self, delay:int=1800) -> bool:
         # we consider the datastream alive, if we have received a new OBIS reading in the last 30 minutes
-        with self._DATA_TRACKER_lock:
+        async with self._DATA_TRACKER_lock:
             if len(self._DATA_TRACKER) == 0:
                 return False
 
@@ -548,7 +547,7 @@ class TibberLocalBridge:
             if len(temp_obis_values) > 0:
                 self._obis_values = {}
                 new_ts = time_module.time()
-                with self._DATA_TRACKER_lock:
+                async with self._DATA_TRACKER_lock:
                     for entry in temp_obis_values:
                         self._obis_values[entry.obis] = entry
                         # we keep track of the last read value for this OBIS code, so we can detect
@@ -570,7 +569,7 @@ class TibberLocalBridge:
 
         if isinstance(data, dict) and data.get("$type") == "imp_data":
             new_ts = time_module.time()
-            with self._DATA_TRACKER_lock:
+            async with self._DATA_TRACKER_lock:
                 kw = data.get("kw")
                 if kw is not None:
                     # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
@@ -656,7 +655,7 @@ class TibberLocalBridge:
                 if sml_list is not None and len(sml_list) > 0:
                     self._obis_values = {}
                     new_ts = time_module.time()
-                    with self._DATA_TRACKER_lock:
+                    async with self._DATA_TRACKER_lock:
                         for entry in sml_list:
                             self._obis_values[entry.obis] = entry
                             # we keep track of the last read value for this OBIS code, so we can detect
@@ -1097,7 +1096,7 @@ class TibberLocalBridge:
                 OBIS_DATA_KEY: self._obis_values,
                 NODES_KEY: self._nodes_data,
                 METRICS_KEY: self._metrics_data,
-                INTERNAL: {INTERNAL_UPDATING: self.is_datastream_alive()}
+                INTERNAL: {INTERNAL_UPDATING: await self.is_datastream_alive()}
             })
 
     async def ws_close(self, ws):
