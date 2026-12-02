@@ -17,18 +17,19 @@ from homeassistant.const import (
     Platform,
     EntityCategory,
 )
-from homeassistant.core import HomeAssistant, CoreState
+from homeassistant.core import HomeAssistant, CoreState, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry, device_registry as device_reg
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import EntityDescription
-from homeassistant.helpers.event import async_track_time_interval, async_call_later
+from homeassistant.helpers.event import async_track_time_interval, async_call_later, async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 try:
     from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
 except ImportError:
     from homeassistant.helpers.typing import UNDEFINED as HA_UNDEFINED
 #from homeassistant.util import slugify
+
 
 from smllib.sml import ObisCode
 
@@ -431,33 +432,24 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         try:
-            if not self._use_classic:
-                last_update_delta_in_seconds = int((time_module.time() - self.bridge._ws_LAST_NEW_DATA_NOTIFY))
-                if last_update_delta_in_seconds > self._integration_update_interval_in_seconds:
-                    # right now with new FW the websocket is not deliver any data - must check later how to solve this...
-                    _LOGGER.debug(f"_async_update_data(): called - new FW active websocket did not provide new data [last ws data read was {last_update_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
-                    await self.bridge.update()
+            should_call_update = True
+            if self._use_websocket_in_config:
+                max_data_age_in_seconds = min(int(self._integration_update_interval_in_seconds * 1.5), 60)
+                if self.bridge.is_datastream_alive(delay=max_data_age_in_seconds):
+                    _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic} - skipped [datastream is alive [not older then {max_data_age_in_seconds} sec - configured interval is: {self._integration_update_interval_in_seconds} sec]")
+                    should_call_update = False
                 else:
-                    _LOGGER.debug(f"_async_update_data(): called - (but websocket is active - and data read is active)")
-            else:
-                # the old FW implementation from here...
-                if self.bridge.ws_connected:
-                    _LOGGER.debug("_async_update_data(): called (but websocket is active - no data will be requested!)")
-                else:
-                    should_call_update = True
-                    # we do not have an active websocket connection... but if the use of websocket is configured...
-                    if self._use_websocket_in_config:
-                        # then check, if there has been at least ONE update of the websocket...
-                        if self.bridge._ws_LAST_UPDATE == 0:
-                            if self.bridge.ws_supported:
-                                # and if we have somehow already some data...
-                                if len(self.bridge._obis_values) > 0:
-                                    should_call_update = False
-                                    _LOGGER.info(f"_async_update_data(): skipping cause the use of websocket is configured, but we have not read yet a message from the socket yet (we are probably still in init)")
+                    last_ws_notify_delta_in_seconds = int((time_module.time() - self.bridge._ws_LAST_NEW_DATA_NOTIFY))
+                    if last_ws_notify_delta_in_seconds < max_data_age_in_seconds:
+                        _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic} - skipped [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
+                        should_call_update = False
+                    else:
+                        # right now the websocket is not deliver any data - must check later how to solve this...
+                        _LOGGER.info(f"_async_update_data(): called - new FW active: {not self._use_classic} - websocket did not provide new data [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
 
-                    if should_call_update:
-                        _LOGGER.debug(f"_async_update_data(): called")
-                        await self.bridge.update()
+            if should_call_update:
+                _LOGGER.debug(f"_async_update_data(): will call self.bridge.update()")
+                await self.bridge.update()
 
             # we always return a DICT of the current data in the bridge objects...
             return {
@@ -643,14 +635,24 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 class TibberLocalEntity(CustomFriendlyNameEntity):
     _attr_has_entity_name = True
 
-    def __init__(
-            self, coordinator: TibberLocalDataUpdateCoordinator, description: EntityDescription
-    ) -> None:
+    def __init__(self, coordinator: TibberLocalDataUpdateCoordinator, description: EntityDescription) -> None:
         super().__init__(coordinator)
         if description.entity_category != EntityCategory.DIAGNOSTIC:
             self.obis = ObisCode(description.key)
         self.entity_description = description
         self._state = None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+
+        if self.entity_description.key == "node_battery_voltage":
+            self._battery_monitor = TibberLocalBatteryMonitor(
+                self.hass,
+                self.entity_id,
+                self.coordinator._config_entry.entry_id,
+            )
+            self._battery_monitor.async_start()
+            self.async_on_remove(self._battery_monitor.async_stop)
 
     @property
     def device_info(self) -> dict:
@@ -707,3 +709,124 @@ class TibberLocalEntity(CustomFriendlyNameEntity):
             name = f"{name} [{self.obis.obis_short}]"
 
         return name
+
+
+BATTERY_THRESHOLD = 2.5
+BATTERY_TIMEOUT = timedelta(hours=2)
+EVENT_BATTERY_LOW = "tibber_local_battery_low"
+
+class TibberLocalBatteryMonitor:
+
+    def __init__(self, hass: HomeAssistant, entity_id: str, config_entry_id: str):
+        self.hass = hass
+        self.entity_id = entity_id
+        self.config_entry_id = config_entry_id
+
+        self._timer = None
+        self._notified = False
+
+        self._unsubscribe = None
+
+    @callback
+    def async_start(self):
+        self._unsubscribe = async_track_state_change_event(self.hass,[self.entity_id], self._state_changed)
+
+        # Evaluate current state
+        self._evaluate()
+
+    @callback
+    def _state_changed(self, event):
+        self._evaluate()
+
+    @callback
+    def _evaluate(self):
+        state = self.hass.states.get(self.entity_id)
+
+        if state is None:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): state is None for entity {self.entity_id}")
+            self._reset()
+            return
+
+        try:
+            voltage = float(state.state)
+        except (ValueError, TypeError):
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage state is not a valid float: {state.state}")
+            self._reset()
+            return
+
+        if voltage >= BATTERY_THRESHOLD:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is above threshold {BATTERY_THRESHOLD}, resetting monitor.")
+            self._reset()
+            return
+
+        # Battery is below threshold
+        if self._notified:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, but notification already sent.")
+            return
+
+        if self._timer is not None:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, timer already running.")
+            return
+
+        self._timer = async_call_later(self.hass, BATTERY_TIMEOUT, self._timer_expired)
+        _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, timer started.")
+
+    @callback
+    def _timer_expired(self, _now):
+        self._timer = None
+
+        state = self.hass.states.get(self.entity_id)
+
+        if state is None:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): state is None for entity {self.entity_id}")
+            self._reset()
+            return
+
+        try:
+            voltage = float(state.state)
+        except (ValueError, TypeError):
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage state is not a valid float: {state.state}")
+            self._reset()
+            return
+
+        if voltage >= BATTERY_THRESHOLD:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage {voltage} is above threshold {BATTERY_THRESHOLD}, resetting monitor.")
+            self._reset()
+            return
+
+        self._notified = True
+
+        self.hass.bus.async_fire(
+            EVENT_BATTERY_LOW,
+            {
+                "config_entry_id": self.config_entry_id,
+                "entity_id": self.entity_id,
+                "voltage": voltage,
+                "threshold": BATTERY_THRESHOLD,
+            },
+        )
+        _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, notification sent.")
+
+    @callback
+    def _reset(self):
+        if self._timer is not None:
+            _LOGGER.debug(f"TibberLocalBatteryMonitor._reset(): cancelling timer for entity {self.entity_id}")
+            self._timer()
+            self._timer = None
+
+        self._notified = False
+
+    @callback
+    def async_stop(self):
+        try:
+            if self._unsubscribe is not None:
+                self._unsubscribe()
+                self._unsubscribe = None
+
+            if self._timer is not None:
+                self._timer()
+                self._timer = None
+        except Exception as e:
+            _LOGGER.info(f"TibberLocalBatteryMonitor.async_stop(): Error stopping monitor for entity {self.entity_id}: {type(e).__name__} - {e}")
+
+        _LOGGER.debug(f"TibberLocalBatteryMonitor.async_stop(): Monitor stopped for entity {self.entity_id}")

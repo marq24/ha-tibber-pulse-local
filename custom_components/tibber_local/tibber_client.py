@@ -3,6 +3,7 @@ import json
 import logging
 import random
 import re
+import threading
 import time as time_module
 import base64
 from asyncio import CancelledError
@@ -233,6 +234,7 @@ class TibberLocalBridge:
             self.MAX_READ_RETRIES = 1
 
         # main-data-change-observer...
+        self._DATA_TRACKER_lock = threading.Lock()
         self._DATA_TRACKER = {}
         self._coordinator = coordinator
 
@@ -436,6 +438,8 @@ class TibberLocalBridge:
                 _LOGGER.warning(f"access to bridge failed with exception: {type(exc).__name__} - {exc}")
 
     def _verify_obis_reading(self, entry: SmlListEntry, new_ts):
+        # the external caller is responsible for locking the _DATA_TRACKER, so we don't need to lock here
+        # since the lockicg/unlocking while calling _verify_obis_reading() in loops is too expensive!
         try:
             if isinstance(entry.value, Number):
                 new_val = float(entry.value)
@@ -448,17 +452,18 @@ class TibberLocalBridge:
         except Exception as exc:
             _LOGGER.debug(f"_verify_obis_reading(): could not verify OBIS reading for entry: {entry} - Exception: {type(exc).__name__} - {exc}")
 
-    def is_datastream_alive(self) -> bool:
+    def is_datastream_alive(self, delay:int=1800) -> bool:
         # we consider the datastream alive, if we have received a new OBIS reading in the last 30 minutes
-        if len(self._DATA_TRACKER) == 0:
-            return False
+        with self._DATA_TRACKER_lock:
+            if len(self._DATA_TRACKER) == 0:
+                return False
 
-        now_ts = time_module.time()
-        for a_tracker_obj in self._DATA_TRACKER.values():
-            # so soon as one of the tracked obis values has changed in the past 30min...
-            if (now_ts - a_tracker_obj["ts"]) < 1800:
-                #_LOGGER.info(f"updated: {a_tracker_obj} - {self._DATA_TRACKER}")
-                return True
+            now_ts = time_module.time()
+            for a_tracker_obj in self._DATA_TRACKER.values():
+                # so soon as one of the tracked obis values has changed in the past 30min...
+                if (now_ts - a_tracker_obj["ts"]) < delay:
+                    #_LOGGER.info(f"updated: {a_tracker_obj} - {self._DATA_TRACKER}")
+                    return True
 
         return False
 
@@ -543,11 +548,12 @@ class TibberLocalBridge:
             if len(temp_obis_values) > 0:
                 self._obis_values = {}
                 new_ts = time_module.time()
-                for entry in temp_obis_values:
-                    self._obis_values[entry.obis] = entry
-                    # we keep track of the last read value for this OBIS code, so we can detect
-                    # changes in the main-data-change-observer
-                    self._verify_obis_reading(entry, new_ts)
+                with self._DATA_TRACKER_lock:
+                    for entry in temp_obis_values:
+                        self._obis_values[entry.obis] = entry
+                        # we keep track of the last read value for this OBIS code, so we can detect
+                        # changes in the main-data-change-observer
+                        self._verify_obis_reading(entry, new_ts)
 
         except Exception as exc:
             if not self.ignore_parse_errors:
@@ -564,31 +570,32 @@ class TibberLocalBridge:
 
         if isinstance(data, dict) and data.get("$type") == "imp_data":
             new_ts = time_module.time()
-            kw = data.get("kw")
-            if kw is not None:
-                # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
-                # is in W - so we have to multiply it with 1000
-                entry = SmlListEntry()
-                entry.obis = ObisCode('0100100700ff')
-                entry.unit = 27 # 27 is the unit: Watt
-                entry.scaler = 0
-                entry.value = kw * 1000
-                temp_obis_values[entry.obis] = entry
-                # we keep track of the last read value for this OBIS code, so we can detect
-                # changes in the main-data-change-observer
-                self._verify_obis_reading(entry, new_ts)
+            with self._DATA_TRACKER_lock:
+                kw = data.get("kw")
+                if kw is not None:
+                    # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
+                    # is in W - so we have to multiply it with 1000
+                    entry = SmlListEntry()
+                    entry.obis = ObisCode('0100100700ff')
+                    entry.unit = 27 # 27 is the unit: Watt
+                    entry.scaler = 0
+                    entry.value = kw * 1000
+                    temp_obis_values[entry.obis] = entry
+                    # we keep track of the last read value for this OBIS code, so we can detect
+                    # changes in the main-data-change-observer
+                    self._verify_obis_reading(entry, new_ts)
 
-            kwh = data.get("kwh")
-            if kwh is not None:
-                entry = SmlListEntry()
-                entry.obis = ObisCode('0100010800ff')
-                entry.unit = 30 # 30 is the unit: Wh
-                entry.scaler = 0
-                entry.value = kwh * 1000
-                temp_obis_values[entry.obis] = entry
-                # we keep track of the last read value for this OBIS code, so we can detect
-                # changes in the main-data-change-observer
-                self._verify_obis_reading(entry, new_ts)
+                kwh = data.get("kwh")
+                if kwh is not None:
+                    entry = SmlListEntry()
+                    entry.obis = ObisCode('0100010800ff')
+                    entry.unit = 30 # 30 is the unit: Wh
+                    entry.scaler = 0
+                    entry.value = kwh * 1000
+                    temp_obis_values[entry.obis] = entry
+                    # we keep track of the last read value for this OBIS code, so we can detect
+                    # changes in the main-data-change-observer
+                    self._verify_obis_reading(entry, new_ts)
         else:
             _LOGGER.debug(f"mode_10_read_json_impressions_ambient(): unexpected payload: {data}")
 
@@ -649,11 +656,12 @@ class TibberLocalBridge:
                 if sml_list is not None and len(sml_list) > 0:
                     self._obis_values = {}
                     new_ts = time_module.time()
-                    for entry in sml_list:
-                        self._obis_values[entry.obis] = entry
-                        # we keep track of the last read value for this OBIS code, so we can detect
-                        # changes in the main-data-change-observer
-                        self._verify_obis_reading(entry, new_ts)
+                    with self._DATA_TRACKER_lock:
+                        for entry in sml_list:
+                            self._obis_values[entry.obis] = entry
+                            # we keep track of the last read value for this OBIS code, so we can detect
+                            # changes in the main-data-change-observer
+                            self._verify_obis_reading(entry, new_ts)
 
         except (CrcError, BaseException) as exc:
             if not self.ignore_parse_errors:
