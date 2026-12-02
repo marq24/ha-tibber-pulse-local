@@ -707,6 +707,9 @@ class TibberLocalBridge:
             _LOGGER.warning(f"updated_tibber_nodes_metrics_if_needed(): access to bridge failed with exception: {type(exc).__name__} - {exc}")
 
         finally:
+            if self._coordinator is not None:
+                self._coordinator.on_bridge_meta_data(self._metrics_data)
+
             # we also mark failed attempts - so a bridge that does not provide any metrics will not be
             # requested with every update cycle
             self._LAST_NODE_METRICS_UPDATE = time_module.time()

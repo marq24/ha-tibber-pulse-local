@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time as time_module
 from datetime import timedelta
@@ -61,6 +62,7 @@ from .const import (
     SensorTag,
     UNKNOWN_SERIAL,
 
+    BATTERY_VOLTAGE_NODE_KEY,
     NODE_METRICS_2026_09,
     IR_METRICS_2026_09,
     HUB_METRICS_2026_09,
@@ -227,6 +229,10 @@ async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) 
     await hass.config_entries.async_reload(config_entry.entry_id)
 
 
+BATTERY_LOW_THRESHOLD = 2.5         # min voltage...
+BATTERY_LOW_TIMEOUT = 2 * 60 * 60   # 2 hours - we will not notify again if the battery is still low and the timer is running
+EVENT_BATTERY_LOW = "tibber_local_battery_low"
+
 class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
     def __init__(self, hass: HomeAssistant, config_entry):
@@ -273,6 +279,11 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             self._device_info = None
             self._device_info_model_raw = None
             self._update_device_registry_is_running = False
+
+            # for our internal battery monitor - we will use a timer to avoid multiple notifications in a short time
+            self._battery_low_timer: asyncio.TimerHandle | None = None
+            self._battery_low_notified = False
+            self._battery_voltage: float | None = None
 
             # currently the main differences in the new FW are in the metadata handling
             # calling self.bridge.check_and_apply_fw_version() will evaluate if the NEW
@@ -341,10 +352,19 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
         self._watchdog = async_track_time_interval(self.hass, self._async_watchdog_check, WEBSOCKET_WATCHDOG_INTERVAL)
 
     def stop_watchdog(self):
-        if hasattr(self, "_watchdog") and self._watchdog is not None:
-            self._watchdog()
-            self._watchdog = None
-            async_call_later(self.hass, 5, self.call_later_update_device_registry)
+        try:
+            if hasattr(self, "_watchdog") and self._watchdog is not None:
+                self._watchdog()
+                self._watchdog = None
+                async_call_later(self.hass, 5, self.call_later_update_device_registry)
+        except BaseException as ex:
+            _LOGGER.info(f"stop_watchdog(): failed to stop watchdog: {type(ex).__name__} - {ex}")
+
+        try:
+            if hasattr(self, "_battery_low_timer") and self._battery_low_timer is not None:
+                    self._async_stop_battery_monitor()
+        except BaseException as ex:
+            _LOGGER.info(f"stop_watchdog(): failed to stop battery monitor: {type(ex).__name__} - {ex}")
 
     def _check_for_ws_task_and_cancel_if_running(self):
         if self._a_task is not None and not self._a_task.done():
@@ -527,12 +547,13 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 return meta_dict[sensor_key]
         return None
 
-    def _get_metric_value_internal(self, sensor_key: str):
-        if self.data is None:
-            return None
+    def _get_metric_value_internal(self, sensor_key: str, meta_dict: dict = None):
+        if meta_dict is None:
+            if self.data is None:
+                return None
+            meta_dict = self.data.get(METRICS_KEY, {})
 
         # getting the data...
-        meta_dict = self.data.get(METRICS_KEY, {})
         if meta_dict is not None and len(meta_dict) > 0:
             if self._use_classic:
                 node_status = meta_dict.get(NODE_METRICS_CLASSIC, {})
@@ -604,7 +625,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
         if tag.section == METRICS_KEY:
             if tag.key == BATTERY_LEVEL_ESTIMATED:
                 # special handling for self-calculated battery level ESTIMATE
-                bat_volts = self._get_metric_value_internal("node_battery_voltage")
+                bat_volts = self._get_metric_value_internal(BATTERY_VOLTAGE_NODE_KEY)
                 if bat_volts and isinstance(bat_volts, Number):
                     ratio = (bat_volts - BATTERY_MIN_VOLTS) / (BATTERY_MAX_VOLTS - BATTERY_MIN_VOLTS)
                     return round(max(0.0, min(1.0, ratio)) * 100)
@@ -631,6 +652,82 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.info(f"get_sensor_value() could not find '{tag.key}' in INTERNAL: {internal_dict}")
         return None
 
+    def on_bridge_meta_data(self, meta_data: dict | None) -> None:
+        """Update the battery voltage for monitoring."""
+        if meta_data is not None:
+            voltage = self._get_metric_value_internal(BATTERY_VOLTAGE_NODE_KEY, meta_dict=meta_data)
+            if voltage is not None:
+                self.hass.loop.call_soon_threadsafe(self._async_check_battery_voltage, voltage)
+
+    @callback
+    def _async_check_battery_voltage(self, voltage: float | None) -> None:
+        """Monitor battery voltage and schedule a low-battery event."""
+        if voltage is None:
+            self._async_reset_battery_monitor()
+            return
+
+        # only track the voltage if available...
+        self._battery_voltage = voltage
+
+        # Battery recovered
+        if voltage >= BATTERY_LOW_THRESHOLD:
+            self._async_reset_battery_monitor()
+            return
+
+        # Already notified during this low-battery episode
+        if self._battery_low_notified:
+            _LOGGER.debug(f"_async_check_battery_voltage(): voltage '{voltage}' is below threshold '{BATTERY_LOW_THRESHOLD}' - already notified during this low-battery episode")
+            return
+
+        # Timer already running
+        if self._battery_low_timer is not None:
+            _LOGGER.debug(f"_async_check_battery_voltage(): voltage '{voltage}' is below threshold '{BATTERY_LOW_THRESHOLD}' - timer already running")
+            return
+
+        # Start monitoring
+        self._battery_low_timer = self.hass.loop.call_later(BATTERY_LOW_TIMEOUT, self._async_battery_timer_expired)
+        _LOGGER.debug(f"_async_check_battery_voltage(): voltage '{voltage}' is below threshold '{BATTERY_LOW_THRESHOLD}' - starting timer for {BATTERY_LOW_TIMEOUT} seconds")
+
+    @callback
+    def _async_battery_timer_expired(self) -> None:
+        """Fire an event if the battery is still low."""
+
+        self._battery_low_timer = None
+        voltage = self._battery_voltage
+
+        if voltage is None or voltage >= BATTERY_LOW_THRESHOLD:
+            _LOGGER.debug(f"_async_battery_timer_expired(): voltage '{voltage}' is above threshold '{BATTERY_LOW_THRESHOLD}' - not firing event")
+            return
+
+        self._battery_low_notified = True
+        self.hass.bus.async_fire(
+            EVENT_BATTERY_LOW,
+            {
+                "entry_id": self._config_entry.entry_id,
+                "config_entry_id": self._config_entry.entry_id,
+                "voltage": voltage,
+                "threshold": BATTERY_LOW_THRESHOLD,
+                "duration": BATTERY_LOW_TIMEOUT,
+            },
+        )
+        _LOGGER.debug(f"_async_battery_timer_expired(): voltage '{voltage}' -> event fired")
+
+    @callback
+    def _async_reset_battery_monitor(self) -> None:
+        """Reset battery monitoring."""
+        if self._battery_low_timer is not None:
+            self._battery_low_timer.cancel()
+            self._battery_low_timer = None
+            _LOGGER.debug(f"_async_reset_battery_monitor(): voltage '{self._battery_voltage}' is above threshold '{BATTERY_LOW_THRESHOLD}' - resetting battery monitor")
+
+        self._battery_low_notified = False
+
+    @callback
+    def _async_stop_battery_monitor(self) -> None:
+        """Stop battery monitoring during coordinator shutdown."""
+        self._async_reset_battery_monitor()
+        self._battery_voltage = None
+
 
 class TibberLocalEntity(CustomFriendlyNameEntity):
     _attr_has_entity_name = True
@@ -641,18 +738,6 @@ class TibberLocalEntity(CustomFriendlyNameEntity):
             self.obis = ObisCode(description.key)
         self.entity_description = description
         self._state = None
-
-    async def async_added_to_hass(self):
-        await super().async_added_to_hass()
-
-        if self.entity_description.key == "node_battery_voltage":
-            self._battery_monitor = TibberLocalBatteryMonitor(
-                self.hass,
-                self.entity_id,
-                self.coordinator._config_entry.entry_id,
-            )
-            self._battery_monitor.async_start()
-            self.async_on_remove(self._battery_monitor.async_stop)
 
     @property
     def device_info(self) -> dict:
@@ -709,124 +794,3 @@ class TibberLocalEntity(CustomFriendlyNameEntity):
             name = f"{name} [{self.obis.obis_short}]"
 
         return name
-
-
-BATTERY_THRESHOLD = 2.5
-BATTERY_TIMEOUT = timedelta(hours=2)
-EVENT_BATTERY_LOW = "tibber_local_battery_low"
-
-class TibberLocalBatteryMonitor:
-
-    def __init__(self, hass: HomeAssistant, entity_id: str, config_entry_id: str):
-        self.hass = hass
-        self.entity_id = entity_id
-        self.config_entry_id = config_entry_id
-
-        self._timer = None
-        self._notified = False
-
-        self._unsubscribe = None
-
-    @callback
-    def async_start(self):
-        self._unsubscribe = async_track_state_change_event(self.hass,[self.entity_id], self._state_changed)
-
-        # Evaluate current state
-        self._evaluate()
-
-    @callback
-    def _state_changed(self, event):
-        self._evaluate()
-
-    @callback
-    def _evaluate(self):
-        state = self.hass.states.get(self.entity_id)
-
-        if state is None:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): state is None for entity {self.entity_id}")
-            self._reset()
-            return
-
-        try:
-            voltage = float(state.state)
-        except (ValueError, TypeError):
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage state is not a valid float: {state.state}")
-            self._reset()
-            return
-
-        if voltage >= BATTERY_THRESHOLD:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is above threshold {BATTERY_THRESHOLD}, resetting monitor.")
-            self._reset()
-            return
-
-        # Battery is below threshold
-        if self._notified:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, but notification already sent.")
-            return
-
-        if self._timer is not None:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, timer already running.")
-            return
-
-        self._timer = async_call_later(self.hass, BATTERY_TIMEOUT, self._timer_expired)
-        _LOGGER.debug(f"TibberLocalBatteryMonitor._evaluate(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, timer started.")
-
-    @callback
-    def _timer_expired(self, _now):
-        self._timer = None
-
-        state = self.hass.states.get(self.entity_id)
-
-        if state is None:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): state is None for entity {self.entity_id}")
-            self._reset()
-            return
-
-        try:
-            voltage = float(state.state)
-        except (ValueError, TypeError):
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage state is not a valid float: {state.state}")
-            self._reset()
-            return
-
-        if voltage >= BATTERY_THRESHOLD:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage {voltage} is above threshold {BATTERY_THRESHOLD}, resetting monitor.")
-            self._reset()
-            return
-
-        self._notified = True
-
-        self.hass.bus.async_fire(
-            EVENT_BATTERY_LOW,
-            {
-                "config_entry_id": self.config_entry_id,
-                "entity_id": self.entity_id,
-                "voltage": voltage,
-                "threshold": BATTERY_THRESHOLD,
-            },
-        )
-        _LOGGER.debug(f"TibberLocalBatteryMonitor._timer_expired(): voltage {voltage} is below threshold {BATTERY_THRESHOLD}, notification sent.")
-
-    @callback
-    def _reset(self):
-        if self._timer is not None:
-            _LOGGER.debug(f"TibberLocalBatteryMonitor._reset(): cancelling timer for entity {self.entity_id}")
-            self._timer()
-            self._timer = None
-
-        self._notified = False
-
-    @callback
-    def async_stop(self):
-        try:
-            if self._unsubscribe is not None:
-                self._unsubscribe()
-                self._unsubscribe = None
-
-            if self._timer is not None:
-                self._timer()
-                self._timer = None
-        except Exception as e:
-            _LOGGER.info(f"TibberLocalBatteryMonitor.async_stop(): Error stopping monitor for entity {self.entity_id}: {type(e).__name__} - {e}")
-
-        _LOGGER.debug(f"TibberLocalBatteryMonitor.async_stop(): Monitor stopped for entity {self.entity_id}")

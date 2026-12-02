@@ -75,13 +75,15 @@ OBIS_KEY_ALIASES: Final = {
     "01004c0700ff": ["01003d0700ff", "01003d07ffff", "01003e0700ff", "01004b0700ff"],
 }
 
+BATTERY_VOLTAGE_NODE_KEY: Final = "node_battery_voltage"
+
 NODE_METRICS_CLASSIC: Final = "node_status"
 HUB_METRICS_CLASSIC: Final = "hub_attachments"
 NODE_METRIC_PREFIX: Final = "node_"
 HUB_METRIC_PREFIX: Final = "hub_"
 
 NODE_METRIC_MAP_CLASSIC: Final = {
-    "node_battery_voltage": ["battery_voltage", "node_battery_voltage"],
+    BATTERY_VOLTAGE_NODE_KEY: ["battery_voltage", "node_battery_voltage"],
     "node_temperature": ["temperature", "node_temperature"],
     "node_avg_rssi": ["avg_rssi", "node_avg_rssi"],
     "node_avg_lqi": ["avg_lqi", "node_avg_lqi"],
@@ -525,8 +527,8 @@ SENSOR_TYPES = [
 
     # node-status data
     ExtSensorEntityDescription.from_tag(
-        tag=SensorTag(key="node_battery_voltage", section=METRICS_KEY),
-        name="node_battery_voltage",
+        tag=SensorTag(key=BATTERY_VOLTAGE_NODE_KEY, section=METRICS_KEY),
+        name=BATTERY_VOLTAGE_NODE_KEY,
         suggested_display_precision=3,
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         icon="mdi:battery",
