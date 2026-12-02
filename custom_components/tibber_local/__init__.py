@@ -23,7 +23,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry, device_registry as device_reg
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import EntityDescription
-from homeassistant.helpers.event import async_track_time_interval, async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 try:
     from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
@@ -69,7 +69,10 @@ from .const import (
     CLASSIC_HUB_METRIC_MAP,
     BATTERY_MIN_VOLTS,
     BATTERY_MAX_VOLTS,
-    BATTERY_LEVEL_ESTIMATED
+    BATTERY_LEVEL_ESTIMATED,
+    BATTERY_LOW_THRESHOLD,
+    BATTERY_LOW_TIMEOUT,
+    EVENT_BATTERY_LOW,
 )
 from .entity import CustomFriendlyNameEntity
 from .tibber_client import TibberLocalBridge
@@ -228,10 +231,6 @@ async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) 
     _LOGGER.debug(f"entry_update_listener(): called for entry: {config_entry.entry_id}")
     await hass.config_entries.async_reload(config_entry.entry_id)
 
-
-BATTERY_LOW_THRESHOLD = 2.5         # min voltage...
-BATTERY_LOW_TIMEOUT = 2 * 60 * 60   # 2 hours - we will not notify again if the battery is still low and the timer is running
-EVENT_BATTERY_LOW = "tibber_local_battery_low"
 
 class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 

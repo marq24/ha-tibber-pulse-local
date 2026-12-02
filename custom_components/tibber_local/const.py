@@ -107,6 +107,10 @@ BATTERY_LEVEL_ESTIMATED: Final = "battery_estimated"
 BATTERY_MAX_VOLTS: Final = 3.2
 BATTERY_MIN_VOLTS: Final = 2.4
 
+BATTERY_LOW_THRESHOLD: Final = 2.5         # min voltage...
+BATTERY_LOW_TIMEOUT: Final = 2 * 60 * 60   # 2 hours - we will not notify again if the battery is still low and the timer is running
+EVENT_BATTERY_LOW: Final = "tibber_local_battery_low"
+
 # the content of the classic metrics node
 # "hub_attachments": {
 #     "signature": 12,
