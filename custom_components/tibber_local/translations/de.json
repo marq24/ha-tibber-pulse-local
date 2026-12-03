@@ -19,6 +19,7 @@
           "name": "Anzeigename",
           "host": "IP oder Hostname der Tibber Pulse Bridge",
           "password": "Bridge-Passwort",
+          "write_console": "Der Integration gestatten in den ESP32 Speicher der Bridge zu schreiben",
           "use_polling": "Altes Polling verfahren nutzen / Daten zyklisch von Bridge anfordern",
           "scan_interval": "Aktualisierungsintervall in Sekunden",
           "node_num": "Node-Nummer",
@@ -27,6 +28,7 @@
         "data_description": {
           "host": "Bitte gib nur den Host (oder die IP) an - die Kommunikation erfolgt immer über http/ws.",
           "password": "Das Passwort findest Du auf der Tibber Bridge unter dem QR-Code.",
+          "write_console": "Bitte beachte, dass diese Schreibvorgänge tatsächlich permanent sind. Der Schreibzugriff ist derzeit nur notwendig, wenn Du den LED-Modus/die Farbe Deiner Bridge anpassen möchtest.",
           "use_polling": "Diese Option solltest Du nur dann aktivieren, wenn die Kommunikation via WebSocket bei Dir Probleme verursacht.",
           "scan_interval": "Nur relevant, wenn Du die Option 'Altes Polling verfahren nutzen' aktiviert hast.",
           "node_num": "Experteneinstellung (wenn Dein Pulse nicht als Node1 in der Bridge gelistet wird)"

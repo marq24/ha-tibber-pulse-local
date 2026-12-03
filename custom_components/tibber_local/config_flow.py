@@ -29,13 +29,15 @@ from .const import (
     DEFAULT_HOST,
     DEFAULT_PWD,
     DEFAULT_USE_POLLING,
+    DEFAULT_WRITE_CONSOLE,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_NODE_NUMBER,
     ENUM_IMPLEMENTATIONS,
     CONF_NODE_NUMBER,
     CONF_IGNORE_READING_ERRORS,
     CONF_USE_POLLING,
+    CONF_WRITE_CONSOLE,
     CONF_OBIS_CODES,
-    DEFAULT_NODE_NUMBER,
     CONFIG_VERSION,
     CONFIG_MINOR_VERSION,
     OBIS_DATA_KEY,
@@ -82,6 +84,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._default_host = DEFAULT_HOST
         self._default_pwd = DEFAULT_PWD
         self._default_use_polling = DEFAULT_USE_POLLING
+        self._default_write_console = DEFAULT_WRITE_CONSOLE
         self._default_scan_interval = DEFAULT_SCAN_INTERVAL
         self._default_node_number = DEFAULT_NODE_NUMBER
         self._default_ignore_errors = False
@@ -159,6 +162,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._default_host = entry_data.get(CONF_HOST, DEFAULT_HOST)
         self._default_pwd = entry_data.get(CONF_PASSWORD, DEFAULT_PWD)
         self._default_use_polling = entry_data.get(CONF_USE_POLLING, DEFAULT_USE_POLLING)
+        self._default_write_console = entry_data.get(CONF_WRITE_CONSOLE, DEFAULT_WRITE_CONSOLE)
         self._default_scan_interval = entry_data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         self._default_node_number = entry_data.get(CONF_NODE_NUMBER, DEFAULT_NODE_NUMBER)
         self._default_ignore_errors = entry_data.get(CONF_IGNORE_READING_ERRORS, False)
@@ -178,6 +182,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             name = user_input[CONF_NAME]
             pwd = user_input[CONF_PASSWORD]
             use_polling = user_input[CONF_USE_POLLING]
+            write_console = user_input[CONF_WRITE_CONSOLE]
             scan = user_input[CONF_SCAN_INTERVAL]
             node_num = user_input[CONF_NODE_NUMBER]
             ignore_errors = user_input[CONF_IGNORE_READING_ERRORS]
@@ -196,6 +201,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                           CONF_HOST: host,
                           CONF_PASSWORD: pwd,
                           CONF_USE_POLLING: use_polling,
+                          CONF_WRITE_CONSOLE: write_console,
                           CONF_SCAN_INTERVAL: scan,
                           CONF_NODE_NUMBER: node_num,
                           CONF_IGNORE_READING_ERRORS: ignore_errors,
@@ -222,6 +228,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                           CONF_HOST: self._default_host,
                           CONF_PASSWORD: self._default_pwd,
                           CONF_USE_POLLING: self._default_use_polling,
+                          CONF_WRITE_CONSOLE: self._default_write_console,
                           CONF_SCAN_INTERVAL: self._default_scan_interval,
                           CONF_NODE_NUMBER: self._default_node_number,
                           CONF_IGNORE_READING_ERRORS: self._default_ignore_errors}
@@ -236,6 +243,8 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         selector.TextSelector(),
                     probatio.Required(CONF_PASSWORD):
                         selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+                    probatio.Required(CONF_WRITE_CONSOLE):
+                        selector.BooleanSelector(),
                     probatio.Required(CONF_USE_POLLING):
                         selector.BooleanSelector(),
                     probatio.Required(CONF_SCAN_INTERVAL):

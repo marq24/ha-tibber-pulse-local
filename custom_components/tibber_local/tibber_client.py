@@ -227,8 +227,13 @@ class TibberLocalBridge:
 
         self._com_mode = com_mode
         self.ignore_parse_errors = False
-        if options is not None and "ignore_parse_errors" in options:
-            self.ignore_parse_errors = options["ignore_parse_errors"]
+        self.allow_console_writes = False
+        if options is not None:
+            if "ignore_parse_errors" in options:
+                self.ignore_parse_errors = options["ignore_parse_errors"]
+            if "allow_console_writes" in options:
+                self.allow_console_writes = options["allow_console_writes"]
+
         self._node_metrics_update_is_running = False
         self._LAST_NODE_METRICS_UPDATE = 0
         self.nodes_update_is_running = False
@@ -911,21 +916,27 @@ class TibberLocalBridge:
         return match.group(1).strip()
 
     async def console_param_set(self, param_id: int, value: str):
-        if param_id not in CONSOLE_ALLOWED_PARAMS:
-            raise ValueError(f"console_param_set(): parameter {param_id} is not allowed")
+        if self.allow_console_writes:
+            if param_id not in CONSOLE_ALLOWED_PARAMS:
+                raise ValueError(f"console_param_set(): parameter {param_id} is not allowed")
 
-        value = str(value)
-        if not re.fullmatch(r"[A-Za-z0-9,]+", value):
-            raise ValueError(f"console_param_set(): invalid value '{value}'")
+            value = str(value)
+            if not re.fullmatch(r"[A-Za-z0-9,]+", value):
+                raise ValueError(f"console_param_set(): invalid value '{value}'")
 
-        cmd = f"param_set {param_id} {value}"
-        self._console_check(cmd, await self._console(cmd))
-        _LOGGER.debug(f"console_param_set(): {cmd} - OK")
+            cmd = f"param_set {param_id} {value}"
+            self._console_check(cmd, await self._console(cmd))
+            _LOGGER.debug(f"console_param_set(): {cmd} - OK")
+        else:
+            _LOGGER.debug(f"console_param_set(): not allowed by config")
 
     async def console_param_store(self):
-        cmd = "param_store"
-        self._console_check(cmd, await self._console(cmd))
-        _LOGGER.debug(f"console_param_store(): OK")
+        if self.allow_console_writes:
+            cmd = "param_store"
+            self._console_check(cmd, await self._console(cmd))
+            _LOGGER.debug(f"console_param_store(): OK")
+        else:
+            _LOGGER.debug(f"console_param_store(): not allowed by config")
 
 
     # ----------------------------------------------------------------------------------------------
