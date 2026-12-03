@@ -136,6 +136,105 @@ CLASSIC_HUB_METRIC_MAP: Final = {
 #    "compression_error_readings_count": "",
 }
 
+CONSOLE_PARAM_BRIGHT: Final         = 18 # led_bright: inverse divisor, 1 = brightest, 8 = default, 255 = darkest
+CONSOLE_PARAM_COLOR: Final          = 31 # bespoke_led_color: "r,g,b"
+CONSOLE_PARAM_USECUSTOMCOLOR: Final = 32 # led_color_ondemand: TRUE = bespoke color, FALSE = firmware status color
+# the console client refuses every other parameter (so secrets like certificates/keys are never read)
+CONSOLE_ALLOWED_PARAMS: Final = {CONSOLE_PARAM_BRIGHT, CONSOLE_PARAM_COLOR, CONSOLE_PARAM_USECUSTOMCOLOR}
+CONSOLE_STORE_DELAY_SECONDS: Final = 120 # debounce 'param_store' (flash write) after LED changes
+
+# app_params:
+# ---------------------------------------------------
+# 51 mqtt_watchdog_timeout_s               : 43200
+# 96 ota_enable_mods                       : true (Enable OTA for loadable modules named in the manifest)
+
+# iot_hub_events_params:
+# ---------------------------------------------------
+# 46 enable_hub_events                     : true
+
+# bridge_led_params:
+# ---------------------------------------------------
+# 18 led_bright                            : 8
+# 31 bespoke_led_color                     : '0,255,255' 9 bytes.
+# 32 led_color_ondemand                    : false
+
+# efr_params:
+# ---------------------------------------------------
+# 16 ota_enable_hub                        : true (Enable OTA for efr32 hub chip.)
+# 17 ota_enable_node                       : true (Enable OTA for efr32 node chips.)
+# 19 warp_log_forward_log_tag              : false (Treat node remote log tags as local log tags)
+# 20 wire_log_forward_log_tag              : false (Treat hub remote log tags as local log tags)
+# 28 efr_watchdog_timeout_s                : 60 (Timeout for EFR32 hub watchdog to trigger.)
+# 29 ota_enable_node_auto_distribute       : true (Automatically distribute new OTA to all nodes.)
+# 35 node_timeout_ms                       : 120000 (Timeout for node to respond before is going to be set to offline.)
+# 79 efr_enable_channel_migration          : true (Enable channel migration on EFR32 hub.)
+# 80 efr_clamp_pf_error_bits_ignore        : 16 (Ignore specific clamp error bits related to power factor validation. (bitmask of METER_CLAMP_ERROR_BIT_* bits))
+# 81 mains_adc_history_size                : 0 (Depth of the mains-sense ADC history ring. 0 disables mains ADC storage. Resized at runtime.)
+
+# ota_coordinator_params:
+# ---------------------------------------------------
+# 13 ota_poll_int_ms                       : 3600000 (Poll interval for checking for new firmware updates from server)
+# 14 ota_enable                            : true (Enable OTA updates polling)
+# 24 update_url                            : 'https://tibber-xxxxxxxxxxx.amazonaws.com' truncated 88 bytes. (URL to fetch firmware updates from)
+# 30 ota_update_int_ms                     : 60000 (Interval for re/trying to update firmware)
+# 15 ota_enable_esp32                      : true (Enable OTA for main esp32 chip)
+# 45 esp32_ota_req_kb                      : 0 (Partial HTTP download chunk size in KB (0 = disabled))
+
+# pairing_params:
+# ---------------------------------------------------
+# 3  ap_force                              : false
+# 4  power_cycles                          : 0
+
+# webserver_params:
+# ---------------------------------------------------
+# 33 webserver_password                    : '********' (Password for local webserver)
+# 39 webserver_force_enable                : true (Force enable webserver, outside of service mode)
+# 53 webserver_keep_alive_enable           : true (Enable keep alive for webserver)
+
+# webapp_params:
+# ---------------------------------------------------
+# 21 ota_enable_hub_web                    : true (Enable OTA updates for the webapp)
+
+# iot_metrics_params:
+# ---------------------------------------------------
+# 34 send_metrics_time_period              : 120000000
+
+# cli_params:
+# ---------------------------------------------------
+# 50 smart_cli_mode                        : false (Enable smart CLI mode for terminal (Up/Down arrow for history, Tab for completion))
+
+# log_syslog_params:
+# ---------------------------------------------------
+# 52 syslog_server                       * : 'xxx.xxx.xxx.xxx:5514' 18 bytes. (Syslog server address:port. Empty to disable.)
+
+# power_on_params:
+# ---------------------------------------------------
+# 36 factory_reset_charge_upper            : 65535
+# 37 factory_reset_charge_lower            : 500
+
+# network_params:
+# ---------------------------------------------------
+# 1  ssid                                * : 'xxxxxxxxxxxxxxx' y bytes.
+# 2  psk                                 * : '********'
+# 22 hostname                              : 'Bridgee2aa2c40' 14 bytes.
+# 25 ap_ssid                               : 'Tibber Bridge' 13 bytes.
+# 26 ap_password                           : 'xxxx-xxxx' 9 bytes.
+# 27 ap_channel                            : 6
+
+# mqtt_params:
+# ---------------------------------------------------
+# 5  ca_cert                             * : '\n-----BEGIN CERTIFICATE-----\nMII...' truncated 1733 bytes.
+# 6  certificate                         * : '-----BEGIN CERTIFICATE-----\nMII...' truncated 1220 bytes.
+# 7  private_key                         * : '********'
+# 8  mqtt_url                            * : 'xxxxxxxxxxxxxxxxxxxxxx.amazonaws.com' 42 bytes.
+# 9  mqtt_topic                          * : '$aws/rules/ingest_tibber_bridge_data/tibber-bridge' truncated 91 bytes.
+# 10 mqtt_topic_sub                      * : 'tibber-bridge/XXXXXXXXXXXXXXXXXXXXXX' truncated 54 bytes.
+# 11 mqtt_port                             : '' 0 bytes.
+# 12 mqtt_valid                          * : true
+# 42 mqtt_client_id                        : 'xxxxxxxxxxxx' 12 bytes.
+# 78 unpair_detect_threshold               : 10
+
+
 @dataclass(frozen=True)
 class SensorTag:
     key: str

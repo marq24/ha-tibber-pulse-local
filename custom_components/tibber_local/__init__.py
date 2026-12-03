@@ -79,7 +79,7 @@ from .tibber_client import TibberLocalBridge
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.LIGHT, Platform.SENSOR]
 WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(seconds=64)
 MASKED_KEYS: Final = ("host", "password")
 
@@ -225,6 +225,11 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             await coordinator.bridge.ws_close_and_prepare_to_terminate()
             coordinator.stop_watchdog()
             hass.data[DOMAIN].pop(config_entry.entry_id)
+
+            if len(hass.data[DOMAIN]) == 2 and "light_added" in hass.data[DOMAIN]:
+                # we have only the manifest_version left - so we can remove the whole domain data
+                hass.data[DOMAIN].pop("light_added")
+
     return unload_ok
 
 async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:

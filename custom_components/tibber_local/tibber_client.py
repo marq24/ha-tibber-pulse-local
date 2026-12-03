@@ -32,7 +32,7 @@ from .const import (
     NODES_KEY,
     METRICS_KEY,
     INTERNAL,
-    INTERNAL_UPDATING
+    INTERNAL_UPDATING, CONSOLE_ALLOWED_PARAMS
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ def format_entry_short(entry: SmlListEntry) -> str:
 def find_unit_int_from_string(unit_str: str) -> int | None:
     return UNIT_CODE_BY_NAME.get(unit_str)
 
+
 def clean_host(host_input):
         # Ensure it looks like a URL so urlparse can handle it
         if "://" not in host_input:
@@ -79,6 +80,14 @@ def clean_host(host_input):
             return f"{parsed.hostname}:{parsed.port}"
         else:
             return parsed.hostname
+
+
+class TibberConsoleError(Exception):
+    """A bridge console command did not succeed. code '0x1' = invalid value, '0x2' = unknown parameter."""
+    def __init__(self, cmd: str, code: str | None, detail: str | None = None):
+        self.cmd = cmd
+        self.code = code
+        super().__init__(f"console command '{cmd}' failed: {detail or ('error code ' + code if code else 'unknown error')}")
 
 
 class TibberLocalBridge:
@@ -182,6 +191,9 @@ class TibberLocalBridge:
             self.url_status: Final = f"http://{a_host}/status.json"
             self._test_data = None
 
+            # undocumented bridge console (used for the LED parameters)
+            self.url_console: Final = f"http://{a_host}/console.json"
+
             # still existing also in new FW...
             self.url_mode: Final = f"http://{a_host}/node_params.json?node_id={node_num}"
 
@@ -235,6 +247,10 @@ class TibberLocalBridge:
         # main-data-change-observer...
         self._DATA_TRACKER_lock = asyncio.Lock()
         self._DATA_TRACKER = {}
+
+        # the bridge is a small ESP32 - we never send console commands in parallel
+        self._console_lock = asyncio.Lock()
+
         self._coordinator = coordinator
 
     @property
@@ -859,7 +875,62 @@ class TibberLocalBridge:
             _LOGGER.warning(f"_ws_dispatch_payload(): {source_type.name} topic '{topic}'/mode_'{self._com_mode}' in: {raw_payload}")
         return False
 
+
+    # ----------------------------------------------------------------------------------------------
+    # Bridge console ('POST /console.json', multipart field 'cmd', plaintext answer).
+    # ----------------------------------------------------------------------------------------------
+    @staticmethod
+    def _console_check(cmd: str, output: str) -> str:
+        if "executed successfully" in output:
+            return output
+        match = re.search(r"error code: (0x[0-9a-fA-F]+)", output)
+        raise TibberConsoleError(cmd, match.group(1) if match else None)
+
+    async def _console(self, cmd: str) -> str:
+        with aiohttp.MultipartWriter("form-data") as mp_writer:
+            part = mp_writer.append(cmd)
+            part.set_content_disposition("form-data", name="cmd")
+
+        async with self._console_lock:
+            async with self.web_session.post(self.url_console, data=mp_writer, headers=self.REQ_HEADERS_BASIC_AUTH,
+                                             ssl=False, timeout=aiohttp.ClientTimeout(total=10)) as response:
+                response.raise_for_status()
+                return await response.text()
+
+    async def console_param_get(self, param_id: int) -> str:
+        if param_id not in CONSOLE_ALLOWED_PARAMS:
+            raise ValueError(f"console_param_get(): parameter {param_id} is not allowed")
+
+        cmd = f"param_get {param_id}"
+        output = self._console_check(cmd, await self._console(cmd))
+
+        # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
+        match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
+        if match is None:
+            raise TibberConsoleError(cmd, None, "unexpected answer format")
+        return match.group(1).strip()
+
+    async def console_param_set(self, param_id: int, value: str):
+        if param_id not in CONSOLE_ALLOWED_PARAMS:
+            raise ValueError(f"console_param_set(): parameter {param_id} is not allowed")
+
+        value = str(value)
+        if not re.fullmatch(r"[A-Za-z0-9,]+", value):
+            raise ValueError(f"console_param_set(): invalid value '{value}'")
+
+        cmd = f"param_set {param_id} {value}"
+        self._console_check(cmd, await self._console(cmd))
+        _LOGGER.debug(f"console_param_set(): {cmd} - OK")
+
+    async def console_param_store(self):
+        cmd = "param_store"
+        self._console_check(cmd, await self._console(cmd))
+        _LOGGER.debug(f"console_param_store(): OK")
+
+
+    # ----------------------------------------------------------------------------------------------
     # websocket implementation from here...
+    # ----------------------------------------------------------------------------------------------
     async def ws_connect(self):
         # make sure we have run the FW detection...
         if self.url_data is None:
