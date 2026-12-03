@@ -40,6 +40,7 @@ from .const import (
 
     CONF_NODE_NUMBER,
     CONF_USE_POLLING,
+    CONF_WRITE_CONSOLE,
     CONF_IGNORE_READING_ERRORS,
 
     DEFAULT_USE_POLLING,
@@ -264,13 +265,16 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             # ignore parse errors is only in the OPTIONS (not part of the initial setup)
             ignore_parse_errors = bool(config_entry.data.get(CONF_IGNORE_READING_ERRORS, False))
 
+            write_console = bool(config_entry.data.get(CONF_WRITE_CONSOLE, False))
+
             # the communication_mode is not "adjustable" via the options - it will be only set during the
             # initial configuration phase - so we read it from the config_entry.data ONLY!
             com_mode = int(config_entry.data.get(CONF_MODE, MODE_3_SML_1_04))
 
             self.bridge = TibberLocalBridge(host=self._host, pwd=the_pwd, websession=async_get_clientsession(hass),
                                             node_num=self.node_num, com_mode=com_mode,
-                                            options={"ignore_parse_errors": ignore_parse_errors},
+                                            options={"ignore_parse_errors": ignore_parse_errors,
+                                                     "allow_console_writes": write_console},
                                             coordinator=self)
 
             self.name = config_entry.title

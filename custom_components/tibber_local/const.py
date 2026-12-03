@@ -28,6 +28,7 @@ DEFAULT_NAME: Final = "ltibber"
 DEFAULT_HOST: Final = "tibber-bridge"
 DEFAULT_PWD: Final = ""
 DEFAULT_USE_POLLING: Final = False
+DEFAULT_WRITE_CONSOLE: Final = False
 DEFAULT_SCAN_INTERVAL: Final = 10
 
 CONFIG_VERSION: Final = 2
@@ -36,6 +37,7 @@ CONFIG_MINOR_VERSION: Final = 2
 CONF_NODE_NUMBER: Final = "node_num"
 CONF_USE_POLLING: Final = "use_polling"
 CONF_OBIS_CODES: Final = "obis_codes"
+CONF_WRITE_CONSOLE: Final = "write_console"
 CONF_IGNORE_READING_ERRORS: Final = "ignore_errors"
 DEFAULT_NODE_NUMBER: Final = 1
 
