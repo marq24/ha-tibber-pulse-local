@@ -76,7 +76,7 @@ from .const import (
     EVENT_BATTERY_LOW,
 )
 from .entity import CustomFriendlyNameEntity
-from .tibber_client import TibberLocalBridge
+from .tibber_client import TibberLocalBridge, gen_log_list
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -450,7 +450,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.warning(f"init_on_load(): caused {type(exception).__name__} - {exception}")
 
         if _LOGGER.isEnabledFor(logging.INFO):
-            _LOGGER.info(f"init_on_load(): after init - found OBIS entries: '{tibber_client.gen_log_list(bridge_data)}'")
+            _LOGGER.info(f"init_on_load(): after init - found OBIS entries: '{gen_log_list(bridge_data)}'")
 
         # was the init successful ?!
         if use_websocket:
