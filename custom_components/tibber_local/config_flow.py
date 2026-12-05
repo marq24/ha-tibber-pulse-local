@@ -13,9 +13,11 @@ from homeassistant.const import (
     CONF_HOST,
     CONF_NAME,
     CONF_SCAN_INTERVAL,
+    CONF_API_TOKEN,
     CONF_PASSWORD,
     CONF_MODE,
-    CONF_DEVICE_ID, UnitOfTime
+    CONF_DEVICE_ID,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -27,6 +29,7 @@ from .const import (
     DOMAIN,
     DEFAULT_NAME,
     DEFAULT_HOST,
+    DEFAULT_API_TOKEN,
     DEFAULT_PWD,
     DEFAULT_USE_POLLING,
     DEFAULT_WRITE_CONSOLE,
@@ -82,6 +85,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._errors = {}
         self._default_name = DEFAULT_NAME
         self._default_host = DEFAULT_HOST
+        self._default_api_token = DEFAULT_API_TOKEN
         self._default_pwd = DEFAULT_PWD
         self._default_use_polling = DEFAULT_USE_POLLING
         self._default_write_console = DEFAULT_WRITE_CONSOLE
@@ -91,11 +95,12 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._default_obis_codes = None
         self._node_device_id = None
 
-    async def _test_connection_tibber_local(self, host, pwd, node_num):
+    async def _test_connection_tibber_local(self, host, api_token, pwd, node_num):
         self._errors = {}
         self._node_device_id = None
         try:
-            bridge = TibberLocalBridge(host=host, pwd=pwd, websession=async_get_clientsession(self.hass), node_num=node_num)
+            bridge = TibberLocalBridge(host=host, api_token=api_token, pwd=pwd,
+                                       websession=async_get_clientsession(self.hass), node_num=node_num)
             try:
                 # we MUST init the device_id
                 await bridge.get_eui_for_node()
@@ -160,6 +165,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry_data = self._get_reconfigure_entry().data
         self._default_name = entry_data.get(CONF_NAME, DEFAULT_NAME)
         self._default_host = entry_data.get(CONF_HOST, DEFAULT_HOST)
+        self._default_api_token = entry_data.get(CONF_API_TOKEN, DEFAULT_API_TOKEN)
         self._default_pwd = entry_data.get(CONF_PASSWORD, DEFAULT_PWD)
         self._default_use_polling = entry_data.get(CONF_USE_POLLING, DEFAULT_USE_POLLING)
         self._default_write_console = entry_data.get(CONF_WRITE_CONSOLE, DEFAULT_WRITE_CONSOLE)
@@ -180,7 +186,8 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 host = host.replace("https://", "")
 
             name = user_input[CONF_NAME]
-            pwd = user_input[CONF_PASSWORD]
+            api_token = user_input.get(CONF_API_TOKEN, None)
+            pwd = user_input.get(CONF_PASSWORD, None)
             use_polling = user_input[CONF_USE_POLLING]
             write_console = user_input[CONF_WRITE_CONSOLE]
             scan = user_input[CONF_SCAN_INTERVAL]
@@ -196,36 +203,44 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._errors[CONF_NODE_NUMBER] = "already_configured"
                     raise data_entry_flow.AbortFlow("already_configured")
 
-            if await self._test_connection_tibber_local(host, pwd, node_num):
-                a_data = {CONF_NAME: name,
-                          CONF_HOST: host,
-                          CONF_PASSWORD: pwd,
-                          CONF_USE_POLLING: use_polling,
-                          CONF_WRITE_CONSOLE: write_console,
-                          CONF_SCAN_INTERVAL: scan,
-                          CONF_NODE_NUMBER: node_num,
-                          CONF_IGNORE_READING_ERRORS: ignore_errors,
-                          CONF_ID: self._serial,
-                          CONF_DEVICE_ID: self._node_device_id,
-                          CONF_MODE: self._con_mode}
-
-                # just store again the obis codes (that have been previously available in the config_entry)
-                if self._default_obis_codes is not None:
-                    a_data[CONF_OBIS_CODES] = self._default_obis_codes
-
-                self._abort_if_unique_id_configured()
-                if self.source == SOURCE_RECONFIGURE:
-                    return self.async_update_reload_and_abort(entry=self._get_reconfigure_entry(), data=a_data)
-                else:
-                    return self.async_create_entry(title=name, data=a_data)
+            # we need a PWD or an API_TOKEN
+            if (api_token is None or len(api_token) == 0) and (pwd is None or len(pwd) == 0):
+                #self._errors["base"] = "missing_credentials"
+                self._errors[CONF_API_TOKEN] = "missing_credentials_api"
+                self._errors[CONF_PASSWORD] = "missing_credentials_pwd"
             else:
-                if self._node_device_id is not None:
-                    _LOGGER.error(f"async_step_user(): Could not successfully read data from your Tibber Pulse Bridge at '{host}'. The specified host is fine - but the Integration could not detect the protocol - please enable the debug log to receive more details.")
+                if await self._test_connection_tibber_local(host, api_token, pwd, node_num):
+                    a_data = {CONF_NAME: name,
+                              CONF_HOST: host,
+                              CONF_API_TOKEN: api_token,
+                              CONF_PASSWORD: pwd,
+                              CONF_USE_POLLING: use_polling,
+                              CONF_WRITE_CONSOLE: write_console,
+                              CONF_SCAN_INTERVAL: scan,
+                              CONF_NODE_NUMBER: node_num,
+                              CONF_IGNORE_READING_ERRORS: ignore_errors,
+                              CONF_ID: self._serial,
+                              CONF_DEVICE_ID: self._node_device_id,
+                              CONF_MODE: self._con_mode}
+
+                    # just store again the obis codes (that have been previously available in the config_entry)
+                    if self._default_obis_codes is not None:
+                        a_data[CONF_OBIS_CODES] = self._default_obis_codes
+
+                    self._abort_if_unique_id_configured()
+                    if self.source == SOURCE_RECONFIGURE:
+                        return self.async_update_reload_and_abort(entry=self._get_reconfigure_entry(), data=a_data)
+                    else:
+                        return self.async_create_entry(title=name, data=a_data)
                 else:
-                    _LOGGER.error(f"async_step_user(): Could not connect to Tibber Pulse Bridge at '{host}', check host ip address")
+                    if self._node_device_id is not None:
+                        _LOGGER.error(f"async_step_user(): Could not successfully read data from your Tibber Pulse Bridge at '{host}'. The specified host is fine - but the Integration could not detect the protocol - please enable the debug log to receive more details.")
+                    else:
+                        _LOGGER.error(f"async_step_user(): Could not connect to Tibber Pulse Bridge at '{host}', check host ip address")
         else:
             user_input = {CONF_NAME: self._default_name,
                           CONF_HOST: self._default_host,
+                          CONF_API_TOKEN: self._default_api_token,
                           CONF_PASSWORD: self._default_pwd,
                           CONF_USE_POLLING: self._default_use_polling,
                           CONF_WRITE_CONSOLE: self._default_write_console,
@@ -241,7 +256,9 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         selector.TextSelector(),
                     probatio.Required(CONF_HOST):
                         selector.TextSelector(),
-                    probatio.Required(CONF_PASSWORD):
+                    probatio.Optional(CONF_API_TOKEN):
+                        selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+                    probatio.Optional(CONF_PASSWORD):
                         selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
                     probatio.Required(CONF_WRITE_CONSOLE):
                         selector.BooleanSelector(),

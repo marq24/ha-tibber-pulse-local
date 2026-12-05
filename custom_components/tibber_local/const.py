@@ -27,6 +27,7 @@ MANUFACTURE: Final = "Tibber"
 DEFAULT_NAME: Final = "ltibber"
 DEFAULT_HOST: Final = "tibber-bridge"
 DEFAULT_PWD: Final = ""
+DEFAULT_API_TOKEN: Final = ""
 DEFAULT_USE_POLLING: Final = False
 DEFAULT_WRITE_CONSOLE: Final = False
 DEFAULT_SCAN_INTERVAL: Final = 10
@@ -143,7 +144,7 @@ CONSOLE_PARAM_COLOR: Final          = 31 # bespoke_led_color: "r,g,b"
 CONSOLE_PARAM_USECUSTOMCOLOR: Final = 32 # led_color_ondemand: TRUE = bespoke color, FALSE = firmware status color
 # the console client refuses every other parameter (so secrets like certificates/keys are never read)
 CONSOLE_ALLOWED_PARAMS: Final = {CONSOLE_PARAM_BRIGHT, CONSOLE_PARAM_COLOR, CONSOLE_PARAM_USECUSTOMCOLOR}
-CONSOLE_STORE_DELAY_SECONDS: Final = 120 # debounce 'param_store' (flash write) after LED changes
+CONSOLE_STORE_DELAY_SECONDS: Final = 30 # 120 # debounce 'param_store' (flash write) after LED changes
 
 # app_params:
 # ---------------------------------------------------

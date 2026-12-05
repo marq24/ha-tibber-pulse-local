@@ -16,7 +16,7 @@ from homeassistant.const import (
     CONF_DEVICE_ID,
     EVENT_HOMEASSISTANT_STARTED,
     Platform,
-    EntityCategory,
+    EntityCategory, CONF_API_TOKEN,
 )
 from homeassistant.core import HomeAssistant, CoreState, callback
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -82,7 +82,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.LIGHT, Platform.SENSOR]
 WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(seconds=64)
-MASKED_KEYS: Final = ("host", "password")
+MASKED_KEYS: Final = ("host", "password", "api_token")
 
 def mask_map(d: dict) -> dict:
     # returns a copy - so we will never modify the data of the config_entry itself
@@ -247,7 +247,10 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             super().__init__(hass, _LOGGER, name=DOMAIN)
         else:
             self._host = config_entry.data[CONF_HOST]
-            the_pwd = config_entry.data[CONF_PASSWORD]
+            the_pwd = config_entry.data.get(CONF_PASSWORD, None)
+            the_token = config_entry.data.get(CONF_API_TOKEN, None)
+            if the_token is None and the_pwd is None:
+                raise ConfigEntryNotReady("ConfigEntry require a API-Token or the bridge admin password")
 
             # support for systems where node != 1
             self.node_num = int(config_entry.data.get(CONF_NODE_NUMBER, 1))
@@ -272,10 +275,10 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             # initial configuration phase - so we read it from the config_entry.data ONLY!
             com_mode = int(config_entry.data.get(CONF_MODE, MODE_3_SML_1_04))
 
-            self.bridge = TibberLocalBridge(host=self._host, pwd=the_pwd, websession=async_get_clientsession(hass),
-                                            node_num=self.node_num, com_mode=com_mode,
-                                            options={"ignore_parse_errors": ignore_parse_errors,
-                                                     "allow_console_writes": write_console},
+            self.bridge = TibberLocalBridge(host=self._host, api_token=the_token, pwd=the_pwd,
+                                            websession=async_get_clientsession(hass), node_num=self.node_num,
+                                            com_mode=com_mode, options={"ignore_parse_errors": ignore_parse_errors,
+                                                                        "allow_console_writes": write_console},
                                             coordinator=self)
 
             self.name = config_entry.title

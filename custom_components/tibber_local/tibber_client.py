@@ -165,19 +165,28 @@ class TibberLocalBridge:
     # _communication_mode 'MODE_3_SML_1_04' is the initially implemented mode (reading binary sml data)...
     # 'all' other modes have to be implemented... also it could be that the bridge does
     # not return a value for param_id=27
-    def __init__(self, host, pwd, websession, node_num: int = 1, com_mode: int = MODE_3_SML_1_04, options: dict = None, coordinator: DataUpdateCoordinator = None):
+    def __init__(self, host, api_token, pwd, websession, node_num: int = 1, com_mode: int = MODE_3_SML_1_04,
+                 options: dict = None, coordinator: DataUpdateCoordinator = None):
         self._use_classic = True
+
+        if pwd is None and api_token is None:
+            raise Exception('api_token AND pwd is None')
 
         if websession is not None:
             a_host = clean_host(host)
-            _LOGGER.info(f"restarting TibberLocalBridge integration... for host: '{a_host}' node: '{node_num}' com_mode: '{com_mode}' with options: {options}")
             self.web_session = websession
-
-            enc = base64.b64encode(f"admin:{pwd}".encode('utf-8')).decode('utf-8')
-            self.basic_auth_for_header = f"Basic {enc}"
-            self.REQ_HEADERS_BASIC_AUTH = {
-                "Authorization": self.basic_auth_for_header
-            }
+            if api_token is not None and len(api_token) > 0:
+                self.REQ_HEADERS_BASIC_AUTH = {
+                    "Authorization": f"Bearer {api_token}"
+                }
+                _LOGGER.info(f"restarting TibberLocalBridge integration with 'API-TOKEN' for host: '{a_host}' node: '{node_num}' com_mode: '{com_mode}' with options: {options}")
+            else:
+                enc = base64.b64encode(f"admin:{pwd}".encode('utf-8')).decode('utf-8')
+                self.basic_auth_for_header = f"Basic {enc}"
+                self.REQ_HEADERS_BASIC_AUTH = {
+                    "Authorization": self.basic_auth_for_header
+                }
+                _LOGGER.info(f"restarting TibberLocalBridge integration with 'PASSWORD' for host: '{a_host}' node: '{node_num}' com_mode: '{com_mode}' with options: {options}")
 
             # the final URL's for data & metrics will be "auto-detected" via 'check_and_apply_fw_version'
             self.url_data = None
@@ -207,6 +216,8 @@ class TibberLocalBridge:
             self.node_number = node_num
 
             # websocket stuff...
+            #self.url_ws: Final = f"ws://{a_host}/ws?euid=xxxxxxx"
+            #self.url_ws: Final = f"ws://{a_host}/ws?kind=reading" # this does not work for me right now...
             self.url_ws: Final = f"ws://{a_host}/ws"
             self.url_ws_host: Final = a_host
 
@@ -970,19 +981,20 @@ class TibberLocalBridge:
         cmd = f"param_get {param_id}"
         response = await self._console(cmd)
 
-        if self.ws_console_supported:
-            # expected: '<prompt> param_get 18\nled_bright (18):\n8\n<prompt>'
-            match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\$", response, re.S | re.M)
-        else:
-            output = self._console_check(cmd, response)
-            # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
-            match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
+        if response is not None:
+            if self.ws_console_supported:
+                # expected: '<prompt> param_get 18\nled_bright (18):\n8\n<prompt>'
+                match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\$", response, re.S | re.M)
+            else:
+                output = self._console_check(cmd, response)
+                # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
+                match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
 
         if match is None:
             raise TibberConsoleError(cmd, None, "unexpected answer format")
         ret_val = match.group(1).strip()
 
-        _LOGGER.debug(f"{cmd} -> {ret_val}")
+        _LOGGER.debug(f"console_param_get(): {cmd} -> {ret_val}")
         return ret_val
 
     async def console_param_set(self, param_id: int, value: str):
@@ -1038,24 +1050,25 @@ class TibberLocalBridge:
     async def _check_console_ws_connection(self):
         if self.ws_console_connected and self._ws_console_obj is not None:
             return True
+
         _LOGGER.debug(f"check_console_ws(): we need to connect to the console websocket...")
+        if self._coordinator is not None:
+            # we might/should/MUST move this to the _coordinator!
+            self._a_console_task = self._coordinator._config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
+            _LOGGER.debug(f"check_console_ws(): started console ws task: {self._a_console_task}")
 
-        # we might/should/MUST move this to the _coordinator!
-        self._a_console_task = self._coordinator._config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
-        _LOGGER.debug(f"check_console_ws(): started console ws task: {self._a_console_task}")
+            if self._a_console_task is not None:
+                _data_ready = self._console_ws_reset_future()
+                try:
+                    ws_connect_response = await asyncio.wait_for(asyncio.shield(_data_ready), timeout=5)
+                except TimeoutError:
+                    if not _data_ready.done():
+                        _data_ready.cancel()
+                    return False
 
-        if self._a_console_task is not None:
-            _data_ready = self._console_ws_reset_future()
-            try:
-                ws_connect_response = await asyncio.wait_for(asyncio.shield(_data_ready), timeout=5)
-            except TimeoutError:
-                if not _data_ready.done():
-                    _data_ready.cancel()
-                return False
-
-            if ws_connect_response.strip() == "$":
-                _LOGGER.debug(f"check_console_ws(): we are connected...")
-                return True
+                if ws_connect_response.strip() == "$":
+                    _LOGGER.debug(f"check_console_ws(): we are connected...")
+                    return True
 
         return False
 
@@ -1237,6 +1250,7 @@ class TibberLocalBridge:
 
                     if msg.type == aiohttp.WSMsgType.BINARY:
                         try:
+                            #_LOGGER.info(f"-> {msg.data}")
                             new_data_arrived = await self._ws_handle_binary_message(msg.data)
                         except Exception as e:
                             _LOGGER.debug(f"ws_connect_classic(): Could not read WSMsgType.BINARY from: {msg} - caused {type(e).__name__} {e}")

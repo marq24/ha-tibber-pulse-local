@@ -5,6 +5,8 @@
       "reconfigure_successful": "Re-configuration was successful"
     },
     "error": {
+      "missing_credentials_api": "is missing or specify bridge password",
+      "missing_credentials_pwd": "is missing or specify API-Token with 'full' or 'auth + stream' access",
       "login_failed": "Login failed - please check host and/or password",
       "cannot_connect": "Failed to connect",
       "unknown": "Unknown error",
@@ -18,6 +20,7 @@
         "data": {
           "name": "Display name",
           "host": "IP or hostname of the Tibber Pulse Bridge",
+          "api_token": "API-Token with 'full' or 'auth + stream' access",
           "password": "Your bridge password",
           "write_console": "Allow the integration to write to the ESP32 memory of the bridge.",
           "use_polling": "Use old polling procedure / request data cyclically from Bridge",
@@ -26,7 +29,8 @@
           "ignore_errors": "Do not LOG errors or warnings while parsing data"
         },
         "data_description": {
-          "password": "[You find the password on the Tibber Bridge - below the QR-Code]",
+          "api_token": "With the Tibber Bridge firmware (supported since version 2062-0e596b9c or higher) you can manage local API-Tokens. Create a API-Token by visiting 'http://[YOUR_IP]/tokens/'",
+          "password": "You find the password on the Tibber Bridge - below the QR-Code",
           "write_console": "Please note that these write operations are permanently. This is currently only required when you want to modify the LED mode/color of your bridge",
           "use_polling": "Only check this option if the communication via websocket is causing issues for you.",
           "scan_interval": "Only relevant, when you enabled 'Use old polling procedure'"
