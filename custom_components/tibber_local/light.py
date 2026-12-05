@@ -241,20 +241,24 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
     # ------------------------------------------------------------------------------------------
     async def console_mqtt_connected(self) -> bool | None:
         cmd = "mqtt"
-        output = self.bridge._console_check(cmd, await self.bridge._console(cmd))
-        match = re.search(r"mqtt\.connected:\s*(\w+)", output)
+        output = await self.bridge._console(cmd)
+        if self.bridge.ws_console_supported:
+            match = re.search(r"^connected:\s*(\S+)", output, re.M)
+        else:
+            output = self.bridge._console_check(cmd, output)
+            match = re.search(r"mqtt\.connected:\s*(\w+)", output)
         return match.group(1).lower() == "true" if match else None
 
     async def led_read(self, rethrow_on_error: bool = False) -> dict:
         try:
-            self._use_custom_color = (await self.bridge.console_param_get(CONSOLE_PARAM_USECUSTOMCOLOR), '').lower() == "true"
+            self._use_custom_color = (await self.bridge.console_param_get(CONSOLE_PARAM_USECUSTOMCOLOR)).lower() == "true"
 
-            a_color = tuple(int(c) for c in (await self.bridge.console_param_get(CONSOLE_PARAM_COLOR, '')).split(","))
+            a_color = tuple(int(c) for c in (await self.bridge.console_param_get(CONSOLE_PARAM_COLOR)).split(","))
             if len(a_color) != 3:
                 raise TibberConsoleError(f"param_get {CONSOLE_PARAM_COLOR}", None, f"unexpected color value: {a_color}")
             self._color = a_color
 
-            self._divisor = int(await self.bridge.console_param_get(CONSOLE_PARAM_BRIGHT, -1))
+            self._divisor = int(await self.bridge.console_param_get(CONSOLE_PARAM_BRIGHT))
 
             try:
                 self._mqtt_connected = await self.console_mqtt_connected()

@@ -44,6 +44,9 @@ MAX_RETRY_DELAY: Final = 10 #1.2
 # multiple codes - like 'm³' - so we build it reversed: the first (lowest) code wins, as it did before]
 UNIT_CODE_BY_NAME: Final = {a_name: a_code for a_code, a_name in reversed(UNITS.items())}
 
+# the new ws console will contain ANSI color codes...
+_ANSI_COLOR_RE: Final = re.compile(r"\x1b\[[0-9;]*m")
+
 def gen_log_list(obis_values:dict)-> list:
     a_list = []
     try:
@@ -227,8 +230,14 @@ class TibberLocalBridge:
         self._ws_LAST_NEW_DATA_NOTIFY = 0
 
         self.ws_console_supported = False
+        self._a_console_task = None
         self.ws_console_connected = False
-        self.ws_console_obj = None
+        self._ws_console_obj = None
+        self._ws_console_LAST_UPDATE = 0
+        self._ws_console_msg_buffer_lock = asyncio.Lock()
+        self._ws_console_msk_flush_task: asyncio.Task | None = None
+        self._ws_console_msg_byte_buffer = bytearray()
+        self._ws_console_pending_data = None
 
         self._com_mode = com_mode
         self.ignore_parse_errors = False
@@ -906,9 +915,6 @@ class TibberLocalBridge:
         return False
 
 
-    # ----------------------------------------------------------------------------------------------
-    # Bridge console ('POST /console.json', multipart field 'cmd', plaintext answer).
-    # ----------------------------------------------------------------------------------------------
     @staticmethod
     def _console_check(cmd: str, output: str) -> str:
         if output is None:
@@ -916,9 +922,13 @@ class TibberLocalBridge:
 
         if "executed successfully" in output:
             return output
+
         match = re.search(r"error code: (0x[0-9a-fA-F]+)", output)
         raise TibberConsoleError(cmd, match.group(1) if match else None)
 
+    # ----------------------------------------------------------------------------------------------
+    # Bridge console ('POST /console.json', multipart field 'cmd', plaintext answer).
+    # ----------------------------------------------------------------------------------------------
     async def _console_via_post(self, cmd: str) -> str:
         with aiohttp.MultipartWriter("form-data") as mp_writer:
             part = mp_writer.append(cmd)
@@ -930,19 +940,24 @@ class TibberLocalBridge:
                 response.raise_for_status()
                 return await response.text()
 
+    async def _console_via_ws(self, cmd: str):
+        async with self._console_lock:
+            if await self._check_console_ws_connection():
+                if self._ws_console_obj is not None:
+                    _data_ready = self._console_ws_reset_future()
+                    await self._ws_console_obj.send_bytes(f"{cmd}\n".encode("ascii"))
+                    try:
+                        cmd_response = await asyncio.wait_for(asyncio.shield(_data_ready), timeout=3)
+                        return cmd_response
+                    except TimeoutError:
+                        if not _data_ready.done():
+                            _data_ready.cancel()
+                        return None
+            return None
+
     async def _console(self, cmd: str) -> str:
         if self.ws_console_supported:
-            if not self.ws_console_connected or self.ws_console_obj is None:
-                #self.connect_ws_console()
-                pass
-
-            if self.ws_console_obj is not None:
-                async with self._console_lock:
-                    #self.ws_console_obj.write(str(cmd))
-                    pass
-
-            #return await self.read_ws_console_msg()
-            return None
+            return await self._console_via_ws(cmd)
         else:
             # before esp32_fw_v 2062-0e596b9c we have a POST-based
             # console...
@@ -953,13 +968,22 @@ class TibberLocalBridge:
             raise ValueError(f"console_param_get(): parameter {param_id} is not allowed")
 
         cmd = f"param_get {param_id}"
-        output = self._console_check(cmd, await self._console(cmd))
+        response = await self._console(cmd)
 
-        # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
-        match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
+        if self.ws_console_supported:
+            # expected: '<prompt> param_get 18\nled_bright (18):\n8\n<prompt>'
+            match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\$", response, re.S | re.M)
+        else:
+            output = self._console_check(cmd, response)
+            # expected: '<prompt> param_get 18\nled_bright (18):\n8\nCommand 'param_get 18' executed successfully'
+            match = re.search(rf"^\w+ \({param_id}\):\s*\n(.*?)\n\s*Command '", output, re.S | re.M)
+
         if match is None:
             raise TibberConsoleError(cmd, None, "unexpected answer format")
-        return match.group(1).strip()
+        ret_val = match.group(1).strip()
+
+        _LOGGER.debug(f"{cmd} -> {ret_val}")
+        return ret_val
 
     async def console_param_set(self, param_id: int, value: str):
         if self.allow_console_writes:
@@ -971,7 +995,12 @@ class TibberLocalBridge:
                 raise ValueError(f"console_param_set(): invalid value '{value}'")
 
             cmd = f"param_set {param_id} {value}"
-            self._console_check(cmd, await self._console(cmd))
+            response = await self._console(cmd)
+            if self.ws_console_supported:
+                # todo: check write result...
+                pass
+            else:
+                self._console_check(cmd, response)
             _LOGGER.debug(f"console_param_set(): {cmd} - OK")
         else:
             _LOGGER.debug(f"console_param_set(): not allowed by config")
@@ -979,10 +1008,171 @@ class TibberLocalBridge:
     async def console_param_store(self):
         if self.allow_console_writes:
             cmd = "param_store"
-            self._console_check(cmd, await self._console(cmd))
+            response = await self._console(cmd)
+            if self.ws_console_supported:
+                # todo: check write result...
+                pass
+            else:
+                self._console_check(cmd, response)
             _LOGGER.debug(f"console_param_store(): OK")
         else:
             _LOGGER.debug(f"console_param_store(): not allowed by config")
+
+
+    # ----------------------------------------------------------------------------------------------
+    # CONSOLE websocket implementation from here...
+    # ----------------------------------------------------------------------------------------------
+    def _console_ws_reset_future(self) -> asyncio.Future:
+        # Cancel any prior unresolved future so an old waiter doesn't get stale data
+        if self._ws_console_pending_data is not None and not self._ws_console_pending_data.done():
+            self._ws_console_pending_data.cancel()
+
+        self._ws_console_pending_data = asyncio.get_running_loop().create_future()
+        return self._ws_console_pending_data
+
+    def _console_ws_resolve_data(self, payload) -> None:
+        future = self._ws_console_pending_data
+        if future is not None and not future.done():
+            future.set_result(payload)
+
+    async def _check_console_ws_connection(self):
+        if self.ws_console_connected and self._ws_console_obj is not None:
+            return True
+        _LOGGER.debug(f"check_console_ws(): we need to connect to the console websocket...")
+
+        # we might/should/MUST move this to the _coordinator!
+        self._a_console_task = self._coordinator._config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
+        _LOGGER.debug(f"check_console_ws(): started console ws task: {self._a_console_task}")
+
+        if self._a_console_task is not None:
+            _data_ready = self._console_ws_reset_future()
+            try:
+                ws_connect_response = await asyncio.wait_for(asyncio.shield(_data_ready), timeout=5)
+            except TimeoutError:
+                if not _data_ready.done():
+                    _data_ready.cancel()
+                return False
+
+            if ws_connect_response.strip() == "$":
+                _LOGGER.debug(f"check_console_ws(): we are connected...")
+                return True
+
+        return False
+
+    async def ws_console_connect(self):
+        try:
+            async with self.web_session.ws_connect(self.url_console_ws, headers=self.REQ_HEADERS_BASIC_AUTH, compress=0) as ws:
+                self.ws_console_connected = True
+                self._ws_console_obj = ws
+                _LOGGER.info(f"ws_console_connect(): connected to websocket: {self.url_console_ws}")
+                async for msg in ws:
+                    self._ws_console_LAST_UPDATE = time_module.time()
+                    if msg.type == aiohttp.WSMsgType.BINARY:
+                        if isinstance(msg.data, (bytes, bytearray)) and len(msg.data) > 0:
+                            async with self._ws_console_msg_buffer_lock:
+                                #_LOGGER.warning("ws_console raw binary: %r (hex=%s)", msg.data, bytes(msg.data).hex())
+                                self._ws_console_msg_byte_buffer.extend(msg.data)
+                            await self._ws_console_schedule_flush(0.1)
+
+                    elif msg.type == aiohttp.WSMsgType.TEXT:
+                        _LOGGER.warning(f"ws_console_connect(): read TEXT data {msg.data}")
+                    elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                        _LOGGER.debug(f"ws_console_connect(): received: {msg}")
+                        break
+
+        except ClientResponseError as cre:
+            if hasattr(cre, "status") and cre.status == 404:
+                _LOGGER.info(f"ws_console_connect(): Could not connect to websocket at {self.url_ws} - [HTTP:404] - looks like bridge firmware update '1428-6debbaf6/795-379a5e21' not installed")
+                self.ws_supported = False
+            else:
+                _LOGGER.error(f"ws_console_connect(): Could not connect to websocket: {type(cre).__name__} - {cre}")
+        except ClientConnectionError as err:
+            _LOGGER.error(f"ws_console_connect(): Could not connect to websocket: {type(err).__name__} - {err}")
+        except asyncio.TimeoutError as time_exc:
+            _LOGGER.debug(f"ws_console_connect(): TimeoutError: No WebSocket message received within timeout period: {type(time_exc).__name__} - {time_exc}")
+        except CancelledError as canceled:
+            _LOGGER.debug(f"ws_console_connect(): Terminated? - {type(canceled).__name__} - {canceled}")
+        except BaseException as x:
+            _LOGGER.error(f"ws_console_connect(): !!! {type(x).__name__} - {x}")
+
+        _LOGGER.debug(f"ws_console_connect(): -- END HAS REACHED --")
+        try:
+            await self.ws_console_close(ws)
+        except UnboundLocalError as is_unbound:
+            _LOGGER.debug(f"ws_console_connect(): skipping ws_close() (since ws is unbound)")
+        except BaseException as e:
+            _LOGGER.error(f"ws_console_connect(): Error while calling ws_close(): {type(e).__name__} - {e}")
+
+        self.ws_console_connected = False
+        self._ws_console_obj = None
+        return None
+
+    def _ws_console_cancel_flush_timer(self) -> None:
+        if self._ws_console_msk_flush_task is not None and not self._ws_console_msk_flush_task.done():
+            self._ws_console_msk_flush_task.cancel()
+        self._ws_console_msk_flush_task = None
+
+    async def _ws_console_schedule_flush(self, delay: float = 0.3) -> None:
+        self._ws_console_cancel_flush_timer()
+        self._ws_console_msk_flush_task = asyncio.create_task(self._ws_console_flush_after_delay(delay))
+
+    async def _ws_console_flush_after_delay(self, delay: float) -> None:
+        try:
+            await asyncio.sleep(delay)
+            await self._ws_console_flush_buffer()
+        except CancelledError:
+            # A newer binary message arrived before `delay` elapsed; timer was reset.
+            raise
+
+    async def _ws_console_flush_buffer(self) -> None:
+        async with self._ws_console_msg_buffer_lock:
+            if not self._ws_console_msg_byte_buffer:
+                return
+
+            complete_bytes = bytes(self._ws_console_msg_byte_buffer)
+            self._ws_console_msg_byte_buffer.clear()
+            self._ws_console_msk_flush_task = None
+
+        decoded = complete_bytes.decode("utf-8", errors="ignore")
+        # thanks a lot tibber, for including ASCII color codes in the ws responses...
+        text_data = _ANSI_COLOR_RE.sub("", decoded)
+
+        # finally notify the listener for our console command
+        self._console_ws_resolve_data(text_data)
+        _LOGGER.debug(f"_ws_console_flush_buffer(): (simplified output) {" ".join(text_data.split())}")
+
+    async def ws_console_close(self, ws):
+        """Close the WebSocket connection cleanly."""
+        if self.ws_console_supported:
+            _LOGGER.debug(f"ws_console_close(): called")
+            self.ws_console_connected = False
+            if ws is not None:
+                try:
+                    await ws.close()
+                    _LOGGER.debug(f"ws_console_close(): connection closed successfully")
+                except BaseException as e:
+                    _LOGGER.info(f"ws_console_close(): Error closing WebSocket connection: {type(e).__name__} - {e}")
+                finally:
+                    ws = None
+                    self._ws_console_obj = None
+            else:
+                _LOGGER.debug(f"ws_console_close(): No active WebSocket connection to close (ws is None)")
+
+    async def ws_console_close_and_prepare_to_terminate(self):
+        if self.ws_console_supported:
+            try:
+                if self._ws_console_obj is not None:
+                    await self.ws_console_close(self._ws_console_obj)
+                    await asyncio.sleep(1)
+                    if not self.ws_console_connected and self._ws_console_obj is None:
+                        _LOGGER.debug(f"ws_console_close_and_prepare_to_terminate(): completed! -- ALL iS FINE --")
+                    else:
+                        _LOGGER.debug(f"ws_console_close_and_prepare_to_terminate(): completed, but ws_console_connected: {self.ws_console_connected} | ws_console_obj: {self._ws_console_obj}")
+
+            except UnboundLocalError as is_unbound:
+                _LOGGER.debug(f"ws_console_close_and_prepare_to_terminate(): skipping (since ws is unbound) {type(is_unbound).__name__} - {is_unbound}")
+            except BaseException as e:
+                _LOGGER.error(f"ws_console_close_and_prepare_to_terminate(): Error: {type(e).__name__} - {e}")
 
 
     # ----------------------------------------------------------------------------------------------

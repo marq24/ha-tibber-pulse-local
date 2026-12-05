@@ -223,6 +223,7 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     if unload_ok:
         if DOMAIN in hass.data and config_entry.entry_id in hass.data[DOMAIN]:
             coordinator = hass.data[DOMAIN][config_entry.entry_id]
+            await coordinator.bridge.ws_console_close_and_prepare_to_terminate()
             await coordinator.bridge.ws_close_and_prepare_to_terminate()
             coordinator.stop_watchdog()
             hass.data[DOMAIN].pop(config_entry.entry_id)
