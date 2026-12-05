@@ -269,6 +269,12 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
             if rethrow_on_error:
                 raise
 
+        finally:
+            if self._attr_available:
+                # only enable the light entity if console-writes are allowed
+                # since in any other case the entity does not make much sense...
+                self._attr_available = self.bridge.allow_console_writes
+
     # ------------------------------------------------------------------------------------------
     # persist to flash (debounced)
     # ------------------------------------------------------------------------------------------
