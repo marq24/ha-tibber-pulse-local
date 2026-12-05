@@ -193,6 +193,7 @@ class TibberLocalBridge:
 
             # undocumented bridge console (used for the LED parameters)
             self.url_console: Final = f"http://{a_host}/console.json"
+            self.url_console_ws: Final = f"ws://{a_host}/console_ws"
 
             # still existing also in new FW...
             self.url_mode: Final = f"http://{a_host}/node_params.json?node_id={node_num}"
@@ -224,6 +225,10 @@ class TibberLocalBridge:
         self._ws_LAST_UPDATE = 0
         self._ws_debounced_update_task: asyncio.Task | None = None
         self._ws_LAST_NEW_DATA_NOTIFY = 0
+
+        self.ws_console_supported = False
+        self.ws_console_connected = False
+        self.ws_console_obj = None
 
         self._com_mode = com_mode
         self.ignore_parse_errors = False
@@ -287,23 +292,43 @@ class TibberLocalBridge:
             return False
 
     async def check_and_apply_fw_version(self):
-        use_new_fw_code = False
+        is_1794_or_higher = False
+        is_2062_or_higher = False
         if await self._check_api_endpoint(self.url_test):
             if self._test_data is not None and "esp32_fw_v" in self._test_data:
                 fw_version_str = self._test_data.get("esp32_fw_v")
                 _LOGGER.debug(f"_check_and_apply_fw_version(): extracted esp32 FW version: {fw_version_str} - {self._test_data}")
                 try:
+                    fw_int_code = int(fw_version_str.split("-")[0])
                     # the first fw we are aware of that use the new URLs is 1794-03b6cbaf
-                    if int(fw_version_str.split("-")[0]) > 1793:
-                        use_new_fw_code = True
+                    if fw_int_code >= 1794:
+                        is_1794_or_higher = True
+
+                    # with 2062-0e596b9c the bridge support
+                    # 1. console via websocket
+                    # 2. auth via an api-token!
+                    if fw_int_code >= 2062:
+                        is_2062_or_higher = True
+
                 except BaseException as exc:
                     _LOGGER.debug(f"_check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
 
-        if use_new_fw_code:
-            _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_09-FW code")
-            self._use_classic = False
+        if is_1794_or_higher:
+            # since fw1794 we have new URLs that we must use...
             self.url_data = self.url_data_2026_09
             self.url_metrics = self.url_metrics_2026_09
+            # and we use the self implemented websocket...
+            self._use_classic = False
+
+            if is_2062_or_higher:
+                # for 2026 we can use again the classic websocket impl...
+                self._use_classic = True
+                # and the console will be reachable via an own WebSocket...
+                self.ws_console_supported = True
+                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_12-FW code")
+            else:
+                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_09-FW code")
+
         else:
             _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using CLASSIC-FW code")
             self._use_classic = True
@@ -886,12 +911,15 @@ class TibberLocalBridge:
     # ----------------------------------------------------------------------------------------------
     @staticmethod
     def _console_check(cmd: str, output: str) -> str:
+        if output is None:
+            raise TibberConsoleError(cmd, "console_check was called with 'None'")
+
         if "executed successfully" in output:
             return output
         match = re.search(r"error code: (0x[0-9a-fA-F]+)", output)
         raise TibberConsoleError(cmd, match.group(1) if match else None)
 
-    async def _console(self, cmd: str) -> str:
+    async def _console_via_post(self, cmd: str) -> str:
         with aiohttp.MultipartWriter("form-data") as mp_writer:
             part = mp_writer.append(cmd)
             part.set_content_disposition("form-data", name="cmd")
@@ -901,6 +929,24 @@ class TibberLocalBridge:
                                              ssl=False, timeout=aiohttp.ClientTimeout(total=10)) as response:
                 response.raise_for_status()
                 return await response.text()
+
+    async def _console(self, cmd: str) -> str:
+        if self.ws_console_supported:
+            if not self.ws_console_connected or self.ws_console_obj is None:
+                #self.connect_ws_console()
+                pass
+
+            if self.ws_console_obj is not None:
+                async with self._console_lock:
+                    #self.ws_console_obj.write(str(cmd))
+                    pass
+
+            #return await self.read_ws_console_msg()
+            return None
+        else:
+            # before esp32_fw_v 2062-0e596b9c we have a POST-based
+            # console...
+            return await self._console_via_post(cmd)
 
     async def console_param_get(self, param_id: int) -> str:
         if param_id not in CONSOLE_ALLOWED_PARAMS:
@@ -1170,8 +1216,8 @@ class TibberLocalBridge:
                 #_LOGGER.debug(f"_ws_debounce_coordinator_update(): sleeping for {sec_to_sleep} seconds before notifying for updated data")
                 await asyncio.sleep(sec_to_sleep)
 
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug(f"_ws_debounce_coordinator_update(): {self.url_ws} received: {gen_log_list(self._obis_values)}")
+            # if _LOGGER.isEnabledFor(logging.DEBUG):
+            #     _LOGGER.debug(f"_ws_debounce_coordinator_update(): {self.url_ws} received: {gen_log_list(self._obis_values)}")
 
             self._ws_LAST_NEW_DATA_NOTIFY = time_module.time()
             self._coordinator.async_set_updated_data({
