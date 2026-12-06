@@ -295,6 +295,6 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
     async def _async_store(self) -> None:
         try:
             await self.bridge.console_param_store()
-            _LOGGER.debug("_async_store(): bridge LED: settings stored in bridge flash")
+            _LOGGER.debug("light._async_store(): Settings stored in bridge flash")
         except (TibberConsoleError, ClientError, TimeoutError) as err:
-            _LOGGER.warning(f"_async_store(): bridge LED: could not store settings in bridge flash: {err}")
+            _LOGGER.warning(f"light._async_store(): Could not store settings in bridge flash: {err}")

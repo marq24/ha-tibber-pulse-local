@@ -232,6 +232,9 @@
                       "off": "keine Aktualisierung (in den letzten 30 min)"
                     }}
     },
+    "switch": {
+      "buildin_webserver": {"name": "Webserver immer aktiv"}
+    },
     "light": {
       "bridge_led": {"name": "Bridge-LED",
                      "state_attributes": {

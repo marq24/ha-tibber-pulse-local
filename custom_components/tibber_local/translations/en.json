@@ -190,6 +190,9 @@
                       "off": "no updates (in last 30 minutes)"
                     }}
     },
+    "switch": {
+      "buildin_webserver": {"name": "Web server always on"}
+    },
     "light": {
       "bridge_led": {"name": "Bridge LED",
                      "state_attributes": {

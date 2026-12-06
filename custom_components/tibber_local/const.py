@@ -145,8 +145,10 @@ CLASSIC_HUB_METRIC_MAP: Final = {
 CONSOLE_PARAM_BRIGHT: Final         = 18 # led_bright: inverse divisor, 1 = brightest, 8 = default, 255 = darkest
 CONSOLE_PARAM_COLOR: Final          = 31 # bespoke_led_color: "r,g,b"
 CONSOLE_PARAM_USECUSTOMCOLOR: Final = 32 # led_color_ondemand: TRUE = bespoke color, FALSE = firmware status color
+
+CONSOLE_PARAM_WEBSERVER: Final      = 39 # webserver_force_enable
 # the console client refuses every other parameter (so secrets like certificates/keys are never read)
-CONSOLE_ALLOWED_PARAMS: Final = {CONSOLE_PARAM_BRIGHT, CONSOLE_PARAM_COLOR, CONSOLE_PARAM_USECUSTOMCOLOR}
+CONSOLE_ALLOWED_PARAMS: Final = {CONSOLE_PARAM_BRIGHT, CONSOLE_PARAM_COLOR, CONSOLE_PARAM_USECUSTOMCOLOR, CONSOLE_PARAM_WEBSERVER}
 CONSOLE_STORE_DELAY_SECONDS: Final = 30 # 120 # debounce 'param_store' (flash write) after LED changes
 
 # app_params:

@@ -756,75 +756,75 @@ class TibberLocalBridge:
             # check, if we should retry...
             await self._check_for_retry_read(mode=MODE_3_SML_1_04, retry_count=retry_count)
 
-    async def mode_00_read_tibber_parsed(self, data: dict, log_payload: bool):
-        # obj = {"eui": "xxxxxxxxxxxxx", "model": "xxxx", "decoded_as": "sml", "meter_id": "XXXXXXXXX",
-        #        "meter_type": None, "version_id": None, "meter_brand": "XXX", "meter_time_ms": None,
-        #        "p_import_w": 3172.000, "p_export_w": 0.000,
-        #        "q_import_var": None, "q_export_var": None,
-        #        "voltage_v": [None, None, None],
-        #        "current_a": [None, None, None],
-        #        "p_phase_w": [None, None, None],
-        #        "frequency_hz": None,
-        #        "e_import_wh": zzzzzz, "e_export_wh": zzzzzz,
-        #        "eq_import_varh": None, "eq_export_varh": None,
-        #        "flags": xx, "fixups_applied": 0, "data_interval_ms": 3000}
-        if data is not None:
-            if log_payload:
-                _LOGGER.debug(f"mode_reading payload: {data}")
-
-            if self.node_device_id is not None and "eui" in data and (data.get("eui", "") != self.node_device_id):
-                _LOGGER.debug(f"mode_reading(): eui mismatch! read: {data.get("eui", "")} but expected: {self.node_device_id}")
-                return
-
-            def build_sml_list_entries(obj: dict[str, Any]) -> list[SmlListEntry]:
-                """Generate list[SmlListEntry] from non-None fields using 12-char hex OBIS codes."""
-                entries: list[SmlListEntry] = []
-
-                # (obj_key, 12-char hex obis, dlms_unit, scaler)
-                # DLMS units: W = 27, Wh = 30, Hz = 44
-                hex_mappings: list[tuple[str, str, int | None, int | None]] = [
-                    ("p_import_w", "0100010700ff", 27, 0),
-                    ("p_export_w", "0100020700ff", 27, 0),
-                    ("e_import_wh", "0100010800ff", 30, -1),
-                    ("e_export_wh", "0100020800ff", 30, -1),
-                    ("frequency_hz", "01000e0700ff", 44, 0),
-                ]
-
-                def _make_entry(obis_hex_str: str, value: Any, *, unit: int | None = None, scaler: int | None = None, status: int | None = None,) -> SmlListEntry:
-                    entry = SmlListEntry()
-                    entry.obis = ObisCode(obis_hex_str)
-                    entry.status = status
-                    entry.unit = unit
-                    entry.scaler = scaler
-                    entry.value = value
-                    return entry
-
-                for key, obis_hex, unit, scaler in hex_mappings:
-                    val = obj.get(key)
-                    if val is not None:
-                        stored_val = int(round(val)) if isinstance(val, float) and scaler == 0 else val
-                        entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=scaler))
-
-                # Per-phase L1 / L2 / L3 hex OBIS mappings (channel increments by 0x15 = 21 per phase)
-                # Voltage: 0x20 (32), 0x35 (53), 0x4a (74) -> unit V = 35
-                # Current: 0x1f (31), 0x34 (52), 0x49 (73) -> unit A = 33
-                # Power:   0x15 (21), 0x2a (42), 0x3f (63) -> unit W = 27
-                phase_specs = [
-                    ("voltage_v", 0x20, 35),
-                    ("current_a", 0x1F, 33),
-                    ("p_phase_w", 0x15, 27),
-                ]
-                for field_name, base_hex_ch, unit in phase_specs:
-                    for idx, phase_val in enumerate(obj.get(field_name) or []):
-                        if phase_val is not None:
-                            ch = base_hex_ch + idx * 0x15
-                            obis_hex = f"0100{ch:02x}0700ff"
-                            stored_val = int(round(phase_val)) if isinstance(phase_val, float) else phase_val
-                            entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=0))
-
-                return entries
-
-            await self._finalize_sml_list(build_sml_list_entries(data))
+    # async def mode_00_read_tibber_parsed(self, data: dict, log_payload: bool):
+    #     # obj = {"eui": "xxxxxxxxxxxxx", "model": "xxxx", "decoded_as": "sml", "meter_id": "XXXXXXXXX",
+    #     #        "meter_type": None, "version_id": None, "meter_brand": "XXX", "meter_time_ms": None,
+    #     #        "p_import_w": 3172.000, "p_export_w": 0.000,
+    #     #        "q_import_var": None, "q_export_var": None,
+    #     #        "voltage_v": [None, None, None],
+    #     #        "current_a": [None, None, None],
+    #     #        "p_phase_w": [None, None, None],
+    #     #        "frequency_hz": None,
+    #     #        "e_import_wh": zzzzzz, "e_export_wh": zzzzzz,
+    #     #        "eq_import_varh": None, "eq_export_varh": None,
+    #     #        "flags": xx, "fixups_applied": 0, "data_interval_ms": 3000}
+    #     if data is not None:
+    #         if log_payload:
+    #             _LOGGER.debug(f"mode_reading payload: {data}")
+    #
+    #         if self.node_device_id is not None and "eui" in data and (data.get("eui", "") != self.node_device_id):
+    #             _LOGGER.debug(f"mode_reading(): eui mismatch! read: {data.get("eui", "")} but expected: {self.node_device_id}")
+    #             return
+    #
+    #         def build_sml_list_entries(obj: dict[str, Any]) -> list[SmlListEntry]:
+    #             """Generate list[SmlListEntry] from non-None fields using 12-char hex OBIS codes."""
+    #             entries: list[SmlListEntry] = []
+    #
+    #             # (obj_key, 12-char hex obis, dlms_unit, scaler)
+    #             # DLMS units: W = 27, Wh = 30, Hz = 44
+    #             hex_mappings: list[tuple[str, str, int | None, int | None]] = [
+    #                 ("p_import_w", "0100010700ff", 27, 0),
+    #                 ("p_export_w", "0100020700ff", 27, 0),
+    #                 ("e_import_wh", "0100010800ff", 30, -1),
+    #                 ("e_export_wh", "0100020800ff", 30, -1),
+    #                 ("frequency_hz", "01000e0700ff", 44, 0),
+    #             ]
+    #
+    #             def _make_entry(obis_hex_str: str, value: Any, *, unit: int | None = None, scaler: int | None = None, status: int | None = None,) -> SmlListEntry:
+    #                 entry = SmlListEntry()
+    #                 entry.obis = ObisCode(obis_hex_str)
+    #                 entry.status = status
+    #                 entry.unit = unit
+    #                 entry.scaler = scaler
+    #                 entry.value = value
+    #                 return entry
+    #
+    #             for key, obis_hex, unit, scaler in hex_mappings:
+    #                 val = obj.get(key)
+    #                 if val is not None:
+    #                     stored_val = int(round(val)) if isinstance(val, float) and scaler == 0 else val
+    #                     entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=scaler))
+    #
+    #             # Per-phase L1 / L2 / L3 hex OBIS mappings (channel increments by 0x15 = 21 per phase)
+    #             # Voltage: 0x20 (32), 0x35 (53), 0x4a (74) -> unit V = 35
+    #             # Current: 0x1f (31), 0x34 (52), 0x49 (73) -> unit A = 33
+    #             # Power:   0x15 (21), 0x2a (42), 0x3f (63) -> unit W = 27
+    #             phase_specs = [
+    #                 ("voltage_v", 0x20, 35),
+    #                 ("current_a", 0x1F, 33),
+    #                 ("p_phase_w", 0x15, 27),
+    #             ]
+    #             for field_name, base_hex_ch, unit in phase_specs:
+    #                 for idx, phase_val in enumerate(obj.get(field_name) or []):
+    #                     if phase_val is not None:
+    #                         ch = base_hex_ch + idx * 0x15
+    #                         obis_hex = f"0100{ch:02x}0700ff"
+    #                         stored_val = int(round(phase_val)) if isinstance(phase_val, float) else phase_val
+    #                         entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=0))
+    #
+    #             return entries
+    #
+    #         await self._finalize_sml_list(build_sml_list_entries(data))
 
     async def _check_for_retry_read(self, mode: int, retry_count: int):
         if retry_count < self.MAX_READ_RETRIES:
@@ -973,7 +973,8 @@ class TibberLocalBridge:
         if source_type == aiohttp.WSMsgType.TEXT and "reading" == topic.lower() and isinstance(body, str):
             # looks like the new FW that also can return reading
             try:
-                await self.mode_00_read_tibber_parsed(json.loads(body), log_payload=False)
+                #await self.mode_00_read_tibber_parsed(json.loads(body), log_payload=False)
+                _LOGGER.info(f"_ws_dispatch_payload(): {source_type.name} 'mode_00_read_tibber_parsed' not implemented YET")
                 return True
             except Exception as e:
                 _LOGGER.warning(f"_ws_dispatch_payload(): {source_type.name} 'mode_reading' caused {type(e).__name__} [{body}] {e}")

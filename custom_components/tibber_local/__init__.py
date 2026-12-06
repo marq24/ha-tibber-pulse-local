@@ -80,7 +80,7 @@ from .tibber_client import TibberLocalBridge, gen_log_list
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.LIGHT, Platform.SENSOR]
+PLATFORMS: Final = [Platform.BINARY_SENSOR, Platform.SWITCH, Platform.LIGHT, Platform.SENSOR]
 WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(seconds=64)
 MASKED_KEYS: Final = ("host", "password", "api_token")
 
@@ -270,6 +270,12 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             ignore_parse_errors = bool(config_entry.data.get(CONF_IGNORE_READING_ERRORS, False))
 
             write_console = bool(config_entry.data.get(CONF_WRITE_CONSOLE, False))
+
+            # when the console can be accessed and if there i a working API-Token we
+            # can add a toggle for the build-in WebServer - allow to toggle it OFF
+            self.buildin_webserver_toggle = False
+            if the_token is not None and len(the_token) > 0 and write_console:
+                self.buildin_webserver_toggle = True
 
             # the communication_mode is not "adjustable" via the options - it will be only set during the
             # initial configuration phase - so we read it from the config_entry.data ONLY!
