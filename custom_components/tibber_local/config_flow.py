@@ -36,6 +36,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_NODE_NUMBER,
     ENUM_IMPLEMENTATIONS,
+    #MODE_TIBBER_PARSER,
     CONF_NODE_NUMBER,
     CONF_IGNORE_READING_ERRORS,
     CONF_USE_POLLING,
@@ -107,6 +108,14 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if bridge.node_device_id is not None:
                     _LOGGER.debug(f"_test_connection_tibber_local(): Found device_id: {bridge.node_device_id} for node: {node_num}")
                     self._node_device_id = bridge.node_device_id
+
+                    # # we might want to check, if "mode" is still required... of if the
+                    # # 'meter_parser' module is installed, then this is obsolete since
+                    # # the FW will decode the meter readings for us!
+                    # await bridge.check_and_apply_fw_version()
+                    # if "?kind=reading&node" in bridge.url_ws:
+                    #     self._con_mode = MODE_TIBBER_PARSER
+                    # else:
                     await bridge.detect_com_mode()
                     if bridge._com_mode in ENUM_IMPLEMENTATIONS:
                         self._con_mode = bridge._com_mode

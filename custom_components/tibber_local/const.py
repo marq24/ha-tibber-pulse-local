@@ -50,16 +50,19 @@ MODE_3_SML_1_04: Final = 3
 MODE_10_ImpressionsAmbient : Final= 10
 MODE_11_ImpressionsIR: Final = 11
 MODE_99_PLAINTEXT: Final = 99
+#MODE_TIBBER_PARSER: Final = 9999
+
 ENUM_MODES: Final = [
     MODE_0_AutoScanMode,
     MODE_1_IEC_62056_21,
     MODE_2_Logarex,
     MODE_3_SML_1_04,
     MODE_10_ImpressionsAmbient,
-    MODE_11_ImpressionsIR
+    MODE_11_ImpressionsIR,
+    #MODE_TIBBER_PARSER,
 ]
 
-ENUM_IMPLEMENTATIONS: Final = [MODE_3_SML_1_04, MODE_10_ImpressionsAmbient, MODE_99_PLAINTEXT]
+ENUM_IMPLEMENTATIONS: Final = [MODE_3_SML_1_04, MODE_10_ImpressionsAmbient, MODE_99_PLAINTEXT]#, MODE_TIBBER_PARSER]
 
 OBIS_DATA_KEY: Final = "obis_data"
 METRICS_KEY: Final = "metrics"

@@ -5,11 +5,10 @@ import random
 import re
 import time as time_module
 import base64
+import aiohttp
 from asyncio import CancelledError
 from numbers import Number
-from typing import Final
-
-import aiohttp
+from typing import Final, Any
 from aiohttp import ClientConnectionError, ClientResponseError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -32,7 +31,9 @@ from .const import (
     NODES_KEY,
     METRICS_KEY,
     INTERNAL,
-    INTERNAL_UPDATING, CONSOLE_ALLOWED_PARAMS
+    INTERNAL_UPDATING,
+    CONSOLE_ALLOWED_PARAMS,
+    #MODE_TIBBER_PARSER
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,7 +69,6 @@ def format_entry_short(entry: SmlListEntry) -> str:
 
 def find_unit_int_from_string(unit_str: str) -> int | None:
     return UNIT_CODE_BY_NAME.get(unit_str)
-
 
 def clean_host(host_input):
         # Ensure it looks like a URL so urlparse can handle it
@@ -201,6 +201,8 @@ class TibberLocalBridge:
             self.url_metrics_2026_09: Final = f"http://{a_host}/node_metrics.json?node_id={node_num}"
             self.url_test: Final = f"http://{a_host}/test.json"
             self.url_status: Final = f"http://{a_host}/status.json"
+            # only supported since FW 2062-0e596b9c
+            self.url_modules: Final = f"http://{a_host}/modules.json"
             self._test_data = None
 
             # undocumented bridge console (used for the LED parameters)
@@ -312,6 +314,7 @@ class TibberLocalBridge:
     async def check_and_apply_fw_version(self):
         is_1794_or_higher = False
         is_2062_or_higher = False
+        avail_modules = []
         if await self._check_api_endpoint(self.url_test):
             if self._test_data is not None and "esp32_fw_v" in self._test_data:
                 fw_version_str = self._test_data.get("esp32_fw_v")
@@ -331,6 +334,19 @@ class TibberLocalBridge:
                 except BaseException as exc:
                     _LOGGER.debug(f"_check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
 
+        # NO implementation of a working 'reading' parser...
+        # if is_2062_or_higher:
+        #     # we check the installed modules...
+        #     self._test_data = None
+        #     if await self._check_api_endpoint(self.url_modules):
+        #         if self._test_data is not None and "modules" in self._test_data:
+        #             for a_module in self._test_data["modules"]:
+        #                 avail_modules.append(a_module.get("name", "UNKNOWN-MODULE"))
+        #         if len(avail_modules) > 0:
+        #             _LOGGER.debug(f"check_and_apply_fw_version(): found installed modules: {avail_modules}")
+        #         else:
+        #             _LOGGER.debug(f"check_and_apply_fw_version(): NO additional installed MODULES found")
+
         if is_1794_or_higher:
             # since fw1794 we have new URLs that we must use...
             self.url_data = self.url_data_2026_09
@@ -343,13 +359,13 @@ class TibberLocalBridge:
                 self._use_classic = True
 
                 # but we can use a more specific ws URL
-                #self.url_ws: Final = f"ws://{a_host}/ws?euid=xxxxxxx"
-                #self.url_ws: Final = f"ws://{a_host}/ws?kind=raw,reading,ct&node=1
-                # IMHO 'reading' will also return already decoded data (if decoder module is installed)
-                # what 'ct' does is currently unknown
+                # self.url_ws: Final = f"ws://{a_host}/ws?kind=raw,reading,ct&[node=1|euid=xxxxxxx]
                 # &node=N should be useful for our parser when more than one node is connected, since
                 # then the parsing for the euid should be obsolete (could same some cpu time)
-                self.url_ws = f"{self.url_ws}?kind=raw&node={self.node_number}"
+                if "meter_parser" in avail_modules:
+                    self.url_ws = f"{self.url_ws}?kind=reading&node={self.node_number}"
+                else:
+                    self.url_ws = f"{self.url_ws}?kind=raw&node={self.node_number}"
 
                 # and the console will be reachable via an own WebSocket...
                 self.ws_console_supported = True
@@ -499,6 +515,11 @@ class TibberLocalBridge:
                         plaintext_payload = await res.text(errors="ignore")
                         await self.mode_99_read_plaintext(plaintext_payload, retry_count, log_payload)
 
+                    # elif mode == MODE_TIBBER_PARSER:
+                    #     # how to fetch data from pulse?
+                    #     json_dict = None
+                    #     await self.mode_reading(json_dict, log_payload)
+
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(f"read_tibber_local: after[{retry_count}] read - found OBIS entries: '{gen_log_list(self._obis_values)}'")
                 else:
@@ -539,6 +560,19 @@ class TibberLocalBridge:
                     return True
 
         return False
+
+    async def _finalize_sml_list(self, a_sml_list:list[SmlListEntry]):
+        if len(a_sml_list) > 0:
+            self._obis_values = {}
+            new_ts = time_module.time()
+            async with self._DATA_TRACKER_lock:
+                for entry in a_sml_list:
+                    self._obis_values[entry.obis] = entry
+                    # we keep track of the last read value for this OBIS code, so we can detect
+                    # changes in the main-data-change-observer
+                    self._verify_obis_reading(entry, new_ts)
+
+            #_LOGGER.debug(f"{self._obis_values}")
 
     async def mode_99_read_plaintext(self, plaintext: str, retry_count: int, log_payload: bool):
         try:
@@ -618,15 +652,7 @@ class TibberLocalBridge:
                     if not self.ignore_parse_errors:
                         _LOGGER.info(f"mode_99_read_plaintext(): {type(e).__name__} - {e}")
 
-            if len(temp_obis_values) > 0:
-                self._obis_values = {}
-                new_ts = time_module.time()
-                async with self._DATA_TRACKER_lock:
-                    for entry in temp_obis_values:
-                        self._obis_values[entry.obis] = entry
-                        # we keep track of the last read value for this OBIS code, so we can detect
-                        # changes in the main-data-change-observer
-                        self._verify_obis_reading(entry, new_ts)
+            await self._finalize_sml_list(temp_obis_values)
 
         except Exception as exc:
             if not self.ignore_parse_errors:
@@ -642,38 +668,29 @@ class TibberLocalBridge:
             _LOGGER.debug(f"mode 10 payload: {data}")
 
         if isinstance(data, dict) and data.get("$type") == "imp_data":
-            new_ts = time_module.time()
-            async with self._DATA_TRACKER_lock:
-                kw = data.get("kw")
-                if kw is not None:
-                    # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
-                    # is in W - so we have to multiply it with 1000
-                    entry = SmlListEntry()
-                    entry.obis = ObisCode('0100100700ff')
-                    entry.unit = 27 # 27 is the unit: Watt
-                    entry.scaler = 0
-                    entry.value = kw * 1000
-                    temp_obis_values[entry.obis] = entry
-                    # we keep track of the last read value for this OBIS code, so we can detect
-                    # changes in the main-data-change-observer
-                    self._verify_obis_reading(entry, new_ts)
+            kw = data.get("kw")
+            if kw is not None:
+                # this is hardcoded '0100100700ff' (Wirkleistung) - but the value in kW... and the sensor
+                # is in W - so we have to multiply it with 1000
+                entry = SmlListEntry()
+                entry.obis = ObisCode('0100100700ff')
+                entry.unit = 27 # 27 is the unit: Watt
+                entry.scaler = 0
+                entry.value = kw * 1000
+                temp_obis_values[entry.obis] = entry
 
-                kwh = data.get("kwh")
-                if kwh is not None:
-                    entry = SmlListEntry()
-                    entry.obis = ObisCode('0100010800ff')
-                    entry.unit = 30 # 30 is the unit: Wh
-                    entry.scaler = 0
-                    entry.value = kwh * 1000
-                    temp_obis_values[entry.obis] = entry
-                    # we keep track of the last read value for this OBIS code, so we can detect
-                    # changes in the main-data-change-observer
-                    self._verify_obis_reading(entry, new_ts)
+            kwh = data.get("kwh")
+            if kwh is not None:
+                entry = SmlListEntry()
+                entry.obis = ObisCode('0100010800ff')
+                entry.unit = 30 # 30 is the unit: Wh
+                entry.scaler = 0
+                entry.value = kwh * 1000
+                temp_obis_values[entry.obis] = entry
         else:
             _LOGGER.debug(f"mode_10_read_json_impressions_ambient(): unexpected payload: {data}")
 
-        if len(temp_obis_values) > 0:
-            self._obis_values = temp_obis_values
+        await self._finalize_sml_list(temp_obis_values)
 
     async def mode_03_read_sml(self, payload: bytes, retry_count: int, log_payload: bool):
         # for whatever reason, the data that can be read from the TibberPulse Webserver is
@@ -726,15 +743,8 @@ class TibberLocalBridge:
                         _LOGGER.debug(f"Exception {a_source_exc} while 'sml_frame.get_obis()' (frame parsing did not work either) - payload: {payload}")
 
                 # if we have a list of SML entries, we can process them
-                if sml_list is not None and len(sml_list) > 0:
-                    self._obis_values = {}
-                    new_ts = time_module.time()
-                    async with self._DATA_TRACKER_lock:
-                        for entry in sml_list:
-                            self._obis_values[entry.obis] = entry
-                            # we keep track of the last read value for this OBIS code, so we can detect
-                            # changes in the main-data-change-observer
-                            self._verify_obis_reading(entry, new_ts)
+                if sml_list is not None:
+                    await self._finalize_sml_list(sml_list)
 
         except (CrcError, BaseException) as exc:
             if not self.ignore_parse_errors:
@@ -745,6 +755,76 @@ class TibberLocalBridge:
 
             # check, if we should retry...
             await self._check_for_retry_read(mode=MODE_3_SML_1_04, retry_count=retry_count)
+
+    async def mode_00_read_tibber_parsed(self, data: dict, log_payload: bool):
+        # obj = {"eui": "xxxxxxxxxxxxx", "model": "xxxx", "decoded_as": "sml", "meter_id": "XXXXXXXXX",
+        #        "meter_type": None, "version_id": None, "meter_brand": "XXX", "meter_time_ms": None,
+        #        "p_import_w": 3172.000, "p_export_w": 0.000,
+        #        "q_import_var": None, "q_export_var": None,
+        #        "voltage_v": [None, None, None],
+        #        "current_a": [None, None, None],
+        #        "p_phase_w": [None, None, None],
+        #        "frequency_hz": None,
+        #        "e_import_wh": zzzzzz, "e_export_wh": zzzzzz,
+        #        "eq_import_varh": None, "eq_export_varh": None,
+        #        "flags": xx, "fixups_applied": 0, "data_interval_ms": 3000}
+        if data is not None:
+            if log_payload:
+                _LOGGER.debug(f"mode_reading payload: {data}")
+
+            if self.node_device_id is not None and "eui" in data and (data.get("eui", "") != self.node_device_id):
+                _LOGGER.debug(f"mode_reading(): eui mismatch! read: {data.get("eui", "")} but expected: {self.node_device_id}")
+                return
+
+            def build_sml_list_entries(obj: dict[str, Any]) -> list[SmlListEntry]:
+                """Generate list[SmlListEntry] from non-None fields using 12-char hex OBIS codes."""
+                entries: list[SmlListEntry] = []
+
+                # (obj_key, 12-char hex obis, dlms_unit, scaler)
+                # DLMS units: W = 27, Wh = 30, Hz = 44
+                hex_mappings: list[tuple[str, str, int | None, int | None]] = [
+                    ("p_import_w", "0100010700ff", 27, 0),
+                    ("p_export_w", "0100020700ff", 27, 0),
+                    ("e_import_wh", "0100010800ff", 30, -1),
+                    ("e_export_wh", "0100020800ff", 30, -1),
+                    ("frequency_hz", "01000e0700ff", 44, 0),
+                ]
+
+                def _make_entry(obis_hex_str: str, value: Any, *, unit: int | None = None, scaler: int | None = None, status: int | None = None,) -> SmlListEntry:
+                    entry = SmlListEntry()
+                    entry.obis = ObisCode(obis_hex_str)
+                    entry.status = status
+                    entry.unit = unit
+                    entry.scaler = scaler
+                    entry.value = value
+                    return entry
+
+                for key, obis_hex, unit, scaler in hex_mappings:
+                    val = obj.get(key)
+                    if val is not None:
+                        stored_val = int(round(val)) if isinstance(val, float) and scaler == 0 else val
+                        entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=scaler))
+
+                # Per-phase L1 / L2 / L3 hex OBIS mappings (channel increments by 0x15 = 21 per phase)
+                # Voltage: 0x20 (32), 0x35 (53), 0x4a (74) -> unit V = 35
+                # Current: 0x1f (31), 0x34 (52), 0x49 (73) -> unit A = 33
+                # Power:   0x15 (21), 0x2a (42), 0x3f (63) -> unit W = 27
+                phase_specs = [
+                    ("voltage_v", 0x20, 35),
+                    ("current_a", 0x1F, 33),
+                    ("p_phase_w", 0x15, 27),
+                ]
+                for field_name, base_hex_ch, unit in phase_specs:
+                    for idx, phase_val in enumerate(obj.get(field_name) or []):
+                        if phase_val is not None:
+                            ch = base_hex_ch + idx * 0x15
+                            obis_hex = f"0100{ch:02x}0700ff"
+                            stored_val = int(round(phase_val)) if isinstance(phase_val, float) else phase_val
+                            entries.append(_make_entry(obis_hex, stored_val, unit=unit, scaler=0))
+
+                return entries
+
+            await self._finalize_sml_list(build_sml_list_entries(data))
 
     async def _check_for_retry_read(self, mode: int, retry_count: int):
         if retry_count < self.MAX_READ_RETRIES:
@@ -871,7 +951,7 @@ class TibberLocalBridge:
             return False
 
         text_head = text_data[:separator_pos + 1]
-        _LOGGER.debug(f"_ws_handle_text_message(): WSMsgType.TEXT head: {text_head}")
+        #_LOGGER.debug(f"_ws_handle_text_message(): WSMsgType.TEXT head: {text_head}")
         topic, msg_for_device_id = TibberLocalBridge._ws_parse_header_string(text_head)
 
         if self.node_device_id is not None and self.node_device_id != msg_for_device_id:
@@ -889,6 +969,15 @@ class TibberLocalBridge:
         if topic is None:
             _LOGGER.warning(f"_ws_dispatch_payload(): {source_type.name} topic '{topic}'/mode_'{self._com_mode}' in: {raw_payload}")
             return False
+
+        if source_type == aiohttp.WSMsgType.TEXT and "reading" == topic.lower() and isinstance(body, str):
+            # looks like the new FW that also can return reading
+            try:
+                await self.mode_00_read_tibber_parsed(json.loads(body), log_payload=False)
+                return True
+            except Exception as e:
+                _LOGGER.warning(f"_ws_dispatch_payload(): {source_type.name} 'mode_reading' caused {type(e).__name__} [{body}] {e}")
+                return False
 
         if self._com_mode == MODE_3_SML_1_04 and source_type == aiohttp.WSMsgType.BINARY and "sml" in topic.lower():
             if not isinstance(body, bytes):
