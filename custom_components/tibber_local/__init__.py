@@ -312,10 +312,11 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             self._battery_low_notified = False
             self._battery_voltage: float | None = None
 
-            # currently the main differences in the new FW are in the metadata handling
-            # calling self.bridge.check_and_apply_fw_version() will evaluate if the NEW
-            # fw is active
-            self._use_classic = True
+            # use the aiohttp ws impl...
+            self._use_classic_ws = True
+            # use the old/classic node meta response structure
+            self._use_old_node_structure = True
+
             self._integration_update_interval_in_seconds = int(config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
             super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=self._integration_update_interval_in_seconds))
 
@@ -446,9 +447,8 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.warning(f"init_on_load(): (self.bridge.get_eui_for_node) caused {exception}")
 
         # we must check if the new FW is active (and we must use the adjusted URLs
-        _LOGGER.debug(f"init_on_load(): check the working URLs")
-        await self.bridge.check_and_apply_fw_version()
-        self._use_classic = self.bridge.use_classic
+        self._use_classic_ws, self._use_old_node_structure = await self.bridge.check_and_apply_fw_version()
+        _LOGGER.debug(f"init_on_load(): checked the working URLs | use aiohttp for WebSocket: {self._use_classic_ws} | use 'classic' node meta data: {self._use_old_node_structure}")
 
         bridge_data = self.bridge._obis_values
         if bridge_data is None or len(bridge_data) == 0:
@@ -483,16 +483,16 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             if self._use_websocket_in_config:
                 max_data_age_in_seconds = min(int(self._integration_update_interval_in_seconds * 1.5), 60)
                 if await self.bridge.is_datastream_alive(delay=max_data_age_in_seconds):
-                    _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic} - skipped [datastream is alive [not older then {max_data_age_in_seconds} sec - configured interval is: {self._integration_update_interval_in_seconds} sec]")
+                    _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic_ws} - skipped [datastream is alive [not older then {max_data_age_in_seconds} sec - configured interval is: {self._integration_update_interval_in_seconds} sec]")
                     should_call_update = False
                 else:
                     last_ws_notify_delta_in_seconds = int((time_module.time() - self.bridge._ws_LAST_NEW_DATA_NOTIFY))
                     if last_ws_notify_delta_in_seconds < max_data_age_in_seconds:
-                        _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic} - skipped [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
+                        _LOGGER.debug(f"_async_update_data(): called - new FW active: {not self._use_classic_ws} - skipped [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
                         should_call_update = False
                     else:
                         # right now the websocket is not deliver any data - must check later how to solve this...
-                        _LOGGER.info(f"_async_update_data(): called - new FW active: {not self._use_classic} - websocket did not provide new data [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
+                        _LOGGER.info(f"_async_update_data(): called - new FW active: {not self._use_classic_ws} - websocket did not provide new data [last ws data read was {last_ws_notify_delta_in_seconds} sec ago - configured interval is: {self._integration_update_interval_in_seconds} sec]")
 
             if should_call_update:
                 _LOGGER.debug(f"_async_update_data(): will call self.bridge.update()")
@@ -582,7 +582,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
         # getting the data...
         if meta_dict is not None and len(meta_dict) > 0:
-            if self._use_classic:
+            if self._use_old_node_structure:
                 node_status = meta_dict.get(NODE_METRICS_CLASSIC, {})
                 hub_attachments = meta_dict.get(HUB_METRICS_CLASSIC, {})
             else:
@@ -598,7 +598,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
             if sensor_key.startswith(HUB_METRIC_PREFIX):
                 classic_hub_key = sensor_key.removeprefix(HUB_METRIC_PREFIX)
-                if self._use_classic:
+                if self._use_old_node_structure:
                     if classic_hub_key in hub_attachments:
                         return hub_attachments.get(classic_hub_key)
                 else:

@@ -283,10 +283,6 @@ class TibberLocalBridge:
 
         self._coordinator = coordinator
 
-    @property
-    def use_classic(self):
-        return self._use_classic
-
     async def _check_api_endpoint(self, url):
         try:
             async with self.web_session.get(url, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as response:
@@ -353,7 +349,6 @@ class TibberLocalBridge:
             self.url_metrics = self.url_metrics_2026_09
             # and we use the self implemented websocket...
             self._use_classic = False
-
             if is_2062_or_higher:
                 # for 2026 we can use again the classic websocket impl...
                 self._use_classic = True
@@ -378,6 +373,8 @@ class TibberLocalBridge:
             self._use_classic = True
             self.url_data = self.url_data_classic
             self.url_metrics = self.url_metrics_classic
+
+        return self._use_classic, (self.url_metrics == self.url_metrics_2026_09)
 
     async def get_eui_for_node(self):
         # this must be called when we need a device_id... (when we receive data via websocket)
@@ -497,7 +494,11 @@ class TibberLocalBridge:
 
     async def read_tibber_local(self, mode: int, retry_count: int, log_payload: bool = False):
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
+            if self._coordinator is not None:
+                self._coordinator._use_classic_ws = use_classic_ws
+                self._coordinator._use_old_node_structure = use_old_node_structure
+
         _LOGGER.debug(f"read_tibber_local(): start[{retry_count}] - mode: {mode} request: {self.url_data}")
         # on init we wait up to 60 seconds till we get a reply from the bridge (when HA is starting, plenty of
         # requests are running...
@@ -845,7 +846,11 @@ class TibberLocalBridge:
         self._node_metrics_update_is_running = True
         try:
             if self.url_metrics is None:
-                await self.check_and_apply_fw_version()
+                use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
+                if self._coordinator is not None:
+                    self._coordinator._use_classic_ws = use_classic_ws
+                    self._coordinator._use_old_node_structure = use_old_node_structure
+
             _LOGGER.debug(f"updated_tibber_nodes_metrics_if_needed(): request: {self.url_metrics}")
             async with self.web_session.get(self.url_metrics, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as res:
                 res.raise_for_status()
@@ -1292,7 +1297,10 @@ class TibberLocalBridge:
     async def ws_connect(self):
         # make sure we have run the FW detection...
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
+            if self._coordinator is not None:
+                self._coordinator._use_classic_ws = use_classic_ws
+                self._coordinator._use_old_node_structure = use_old_node_structure
 
         # we should always try first, if the default WebSocket implementation will
         # work (could be that another FW update will bring that back to live) - and
