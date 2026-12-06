@@ -374,8 +374,6 @@ class TibberLocalBridge:
             self.url_data = self.url_data_classic
             self.url_metrics = self.url_metrics_classic
 
-        return self._use_classic, (self.url_metrics == self.url_metrics_2026_09)
-
     async def get_eui_for_node(self):
         # this must be called when we need a device_id... (when we receive data via websocket)
         self.node_eui_list = []
@@ -494,10 +492,7 @@ class TibberLocalBridge:
 
     async def read_tibber_local(self, mode: int, retry_count: int, log_payload: bool = False):
         if self.url_data is None:
-            use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
-            if self._coordinator is not None:
-                self._coordinator._use_classic_ws = use_classic_ws
-                self._coordinator._use_old_node_structure = use_old_node_structure
+            await self.check_and_apply_fw_version()
 
         _LOGGER.debug(f"read_tibber_local(): start[{retry_count}] - mode: {mode} request: {self.url_data}")
         # on init we wait up to 60 seconds till we get a reply from the bridge (when HA is starting, plenty of
@@ -846,10 +841,7 @@ class TibberLocalBridge:
         self._node_metrics_update_is_running = True
         try:
             if self.url_metrics is None:
-                use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
-                if self._coordinator is not None:
-                    self._coordinator._use_classic_ws = use_classic_ws
-                    self._coordinator._use_old_node_structure = use_old_node_structure
+                await self.check_and_apply_fw_version()
 
             _LOGGER.debug(f"updated_tibber_nodes_metrics_if_needed(): request: {self.url_metrics}")
             async with self.web_session.get(self.url_metrics, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as res:
@@ -1297,10 +1289,7 @@ class TibberLocalBridge:
     async def ws_connect(self):
         # make sure we have run the FW detection...
         if self.url_data is None:
-            use_classic_ws, use_old_node_structure = await self.check_and_apply_fw_version()
-            if self._coordinator is not None:
-                self._coordinator._use_classic_ws = use_classic_ws
-                self._coordinator._use_old_node_structure = use_old_node_structure
+            await self.check_and_apply_fw_version()
 
         # we should always try first, if the default WebSocket implementation will
         # work (could be that another FW update will bring that back to live) - and
