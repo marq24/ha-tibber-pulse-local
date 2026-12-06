@@ -582,7 +582,11 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
         # getting the data...
         if meta_dict is not None and len(meta_dict) > 0:
-            if self._use_classic:
+            # since FW 2062 '_use_classic' is True again (classic websocket), but the metrics
+            # still come from 'node_metrics.json' in the 2026.09 layout - so detect the layout
+            # from the payload itself
+            metrics_classic = NODE_METRICS_CLASSIC in meta_dict or HUB_METRICS_CLASSIC in meta_dict
+            if metrics_classic:
                 node_status = meta_dict.get(NODE_METRICS_CLASSIC, {})
                 hub_attachments = meta_dict.get(HUB_METRICS_CLASSIC, {})
             else:
@@ -598,7 +602,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
             if sensor_key.startswith(HUB_METRIC_PREFIX):
                 classic_hub_key = sensor_key.removeprefix(HUB_METRIC_PREFIX)
-                if self._use_classic:
+                if metrics_classic:
                     if classic_hub_key in hub_attachments:
                         return hub_attachments.get(classic_hub_key)
                 else:
