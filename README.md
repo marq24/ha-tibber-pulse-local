@@ -34,7 +34,7 @@ Please consider [using my personal Tibber invitation link to join Tibber today](
    - Logarex
    - Impressions (Blinks / kwh) using ambient
 
-  The Tibber Bridge additionally offers the modes: _AutoScanMode, IEC-62056.21, Logarex and Impressions (Blinks / kwh) using IR sensors_. To support these other modes, I would need sample data from you. If your Tibber Pulse IR using one of these communications protocols, please be so kind and create here an issue in github - TIA!
+  The Tibber Bridge additionally offers the modes: _AutoScanMode and Impressions (Blinks / kwh) using IR sensors_. To support these other modes, I would need sample data from you. If your Tibber Pulse IR using one of these communications protocols, please be so kind and create here an issue in github - TIA!
 
 - Sometimes the Pulse deliver a data-package that does not contain valid data (looks like the build in webserver have a response buffer issue?). These invalid packages can't be read with the [python SML-Lib](https://github.com/spacemanspiff2007/SmlLib) and you will find then in the HA-log some `Bytes missing...` or `CRC while parse data...` messages. (when logging on INFO Level)
 
@@ -48,9 +48,21 @@ To be able to use this integration, you **must enable the web frontend of your T
 
 To do so, you need to set one variable in the web frontend. But to get into the web frontend for the first time, you need to start the Tibber Pulse Bridge in AccessPoint mode.
 
-[The complete procedure (including additional things you might like to verify) is documented in the preparation guide.](./preparation.md) Please read and follow the instructions carefully.
+[The complete procedure (including additional things you might like to verify) is documented in the preparation guide.](PREPARATION.md) Please read and follow the instructions carefully.
 
 **After you have enabled the web frontend _permanently_** of your Tibber Pulse Bridge, you can continue with the setup.
+
+## Admin Password vs API-Token
+Since December 2026 Tibber has released a Bridge firmware that allows you to create local API-Tokens for allowing applications (like this HA integration) to interact with the Bridge **without** providing the admin password.
+
+Security wise this is a great step ahead and the integration is offering this approach. So when you have the new firmware you can create a new API-Token via this screen of the build in web frontend:
+
+![img|400x323](https://github.com/marq24/ha-tibber-pulse-local/raw/main/images/web-frontend-2026-12_003.png)
+
+When pressing the `Create token` button you can specify a custom name and the scope. As scope this integration requires that you select either `auth` **and** `steam` or simply `full`. After you have pressed the `Create` button a new local API-Token will be created. Copy it to a temporary but secure place, since you need the token during the setup of the integration.
+
+> [!NOTE]
+> The use of an API-Token is **optional**! So if your current firmware/web frontend does not support API-Token creation - no worries - the integration can also work when you will provide the admin password during the integration setup. 
 
 ## Setup / Installation
 

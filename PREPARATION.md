@@ -1,9 +1,7 @@
-
-
-
-
-
 # Enabling the web frontend of the Tibber Pulse Bridge [*Required*]
+
+> [!NOTE]
+> **Depending on your current running firmware version of the Tibber Bridge the required steps are quite different.**
 
 To enable the web frontend permanently, one local variable needs to be set in the web frontend. But to get into the web frontend for the first time, you need to start the Tibber Pulse Bridge in AccessPoint mode. This can be done by the following steps:
 
@@ -40,9 +38,20 @@ After you are connected to the WiFi that have been created by the Pulse Bridge w
 
 The username is `admin` and the password is again the nine characters printed on the Tibber bridge.
 
-Depending on the hardware revision and firmware, there are two alternatives to archive this goal. Please select the procedure that fits your situation.
+Depending on the hardware revision and firmware, there are multiple alternatives to archive this goal. Please select the procedure that fits your situation.
 
-### Via CONSOLE-Tab
+### Option A: Via Web-UI
+When you your WebFrontent look like this:
+
+![img|400x323](https://github.com/marq24/ha-tibber-pulse-local/raw/main/images/web-frontend-2026-12_001.png)
+
+then all you need to do is selecting the `Configuration` section (left hand side) and toggle the switch `Web server always on`
+
+![img|400x323](https://github.com/marq24/ha-tibber-pulse-local/raw/main/images/web-frontend-2026-12_002.png)
+
+and you are done!
+
+### Option B: Via CONSOLE-Tab
 
 With a recent firmware release the `webserver_force_enable` flag (39) does __not appear__ any longer in the param list. So the console tab is the way to go!
 
@@ -61,7 +70,7 @@ With a recent firmware release the `webserver_force_enable` flag (39) does __not
 5. type `param_store` [and press the `send` button afterward]
 6. for confirmation, you can type again `param_get 39` [and press the `send` button afterward]
 
-### Via PARAMS-Tab [previously the default procedure]
+### Option C: Via PARAMS-Tab [previously the default procedure]
 
 1. Go to <http://10.133.70.1/params/>
 2. Find the variable `webserver_force_enable` in the list
@@ -86,6 +95,10 @@ If the hostname 'tibber-host' (or 'tibber-bridge') is not going to work for you 
 Personally, I have configured my router in a way, that the Pulse Bridge gets always the same IP assigned. I just can recommend doing the same. Since accessing the device via IP (instead of the host name) will save you DNS-Lookups.
 
 When you open the web frontend of the bridge, you always have to provide the user `admin` and the password.
+
+![img|400x323](https://github.com/marq24/ha-tibber-pulse-local/raw/main/images/web-frontend-2026-12_001.png)
+
+older Web Frontends might look like this:
 
 ![img|160x90](https://github.com/marq24/ha-tibber-pulse-local/raw/main/images/web-frontend.png)
 
