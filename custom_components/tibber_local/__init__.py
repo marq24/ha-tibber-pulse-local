@@ -5,18 +5,19 @@ from datetime import timedelta
 from numbers import Number
 from typing import Final, Any
 
-from aiohttp import ClientConnectionError
+from aiohttp import ClientConnectionError, ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_ID,
     CONF_HOST,
     CONF_SCAN_INTERVAL,
+    CONF_API_TOKEN,
     CONF_PASSWORD,
     CONF_MODE,
     CONF_DEVICE_ID,
     EVENT_HOMEASSISTANT_STARTED,
     Platform,
-    EntityCategory, CONF_API_TOKEN,
+    EntityCategory,
 )
 from homeassistant.core import HomeAssistant, CoreState, callback
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -74,9 +75,13 @@ from .const import (
     BATTERY_LOW_THRESHOLD,
     BATTERY_LOW_TIMEOUT,
     EVENT_BATTERY_LOW,
+    CONSOLE_STORE_DELAY_SECONDS,
+
+    BRIGDE_LIGHT_KEY,
+    BRIDGE_WEBSERVER_KEY,
 )
 from .entity import CustomFriendlyNameEntity
-from .tibber_client import TibberLocalBridge, gen_log_list
+from .tibber_client import TibberLocalBridge, gen_log_list, TibberConsoleError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -191,7 +196,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     _LOGGER.info(f"async_setup_entry(): Starting TibberLocal - ConfigEntry: {mask_map(dict(config_entry.as_dict()))}")
 
     if DOMAIN not in hass.data:
-        value = "UNKOWN"
+        value = "UNKNOWN"
         hass.data.setdefault(DOMAIN, {"manifest_version": value})
 
     # if polling is NOT enabled - we will use of the websocket implementation...
@@ -228,9 +233,13 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             coordinator.stop_watchdog()
             hass.data[DOMAIN].pop(config_entry.entry_id)
 
-            if len(hass.data[DOMAIN]) == 2 and "light_added" in hass.data[DOMAIN]:
-                # we have only the manifest_version left - so we can remove the whole domain data
-                hass.data[DOMAIN].pop("light_added")
+            # check if the current removed config_entry has added
+            # the WebServer toggle or the LED light
+            if hass.data[DOMAIN][BRIDGE_WEBSERVER_KEY] == config_entry.entry_id:
+                hass.data[DOMAIN].pop(BRIDGE_WEBSERVER_KEY)
+
+            if hass.data[DOMAIN][BRIGDE_LIGHT_KEY] == config_entry.entry_id:
+                hass.data[DOMAIN].pop(BRIGDE_LIGHT_KEY)
 
     return unload_ok
 
@@ -812,3 +821,61 @@ class TibberLocalEntity(CustomFriendlyNameEntity):
             name = f"{name} [{self.obis.obis_short}]"
 
         return name
+
+
+class TibberLocalConsoleEntity(CustomFriendlyNameEntity):
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: TibberLocalDataUpdateCoordinator):
+        super().__init__(coordinator)
+        self.coordinator = coordinator
+        self.bridge = coordinator.bridge
+        self._cancel_store = None
+
+    @property
+    def device_info(self) -> dict:
+        return self.coordinator.get_device_info()
+
+    @property
+    def unique_id(self):
+        """Return a unique ID to use for this entity."""
+        if self.coordinator.use_conf_entry_title_in_ids:
+            return f"{DOMAIN}.{self.coordinator.config_entry.title}_{self._attr_translation_key}".lower()
+        else:
+            return f"tibber_local_uid_{self.coordinator.device_id}_{self._attr_translation_key}".lower()
+
+    # ------------------------------------------------------------------------------------------
+    # lifecycle
+    # ------------------------------------------------------------------------------------------
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+    async def async_will_remove_from_hass(self) -> None:
+        await super().async_will_remove_from_hass()
+        # do not lose a pending flash write when HA stops or the integration is reloaded
+        if self._cancel_store is not None:
+            self._cancel_store()
+            self._cancel_store = None
+            await self._async_store()
+
+    # ------------------------------------------------------------------------------------------
+    # persist to flash (debounced)
+    # ------------------------------------------------------------------------------------------
+    @callback
+    def _schedule_store(self) -> None:
+        if self._cancel_store is not None:
+            self._cancel_store()
+        self._cancel_store = async_call_later(self.hass, CONSOLE_STORE_DELAY_SECONDS, self._async_store_later)
+
+    async def _async_store_later(self, _now) -> None:
+        self._cancel_store = None
+        await self._async_store()
+
+    async def _async_store(self) -> None:
+        try:
+            await self.bridge.console_param_store()
+            _LOGGER.debug(f"{self.platform.domain}._async_store(): Settings stored in bridge flash")
+        except (TibberConsoleError, ClientError, TimeoutError) as err:
+            _LOGGER.warning(f"{self.platform.domain}._async_store(): Could not store settings in bridge flash: {err}")

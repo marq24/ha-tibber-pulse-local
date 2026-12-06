@@ -27,19 +27,17 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from . import TibberLocalDataUpdateCoordinator
+from . import TibberLocalDataUpdateCoordinator, TibberLocalConsoleEntity
 from .const import (
     DOMAIN,
     CONSOLE_PARAM_BRIGHT,
     CONSOLE_PARAM_COLOR,
     CONSOLE_PARAM_USECUSTOMCOLOR,
-    CONSOLE_STORE_DELAY_SECONDS,
+    BRIGDE_LIGHT_KEY,
 )
 from .tibber_client import TibberConsoleError
 
@@ -67,13 +65,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
 
     # the LED belongs to the bridge, not to a node - if multiple nodes are configured (one config
     # entry per node) we only create the LED once (for node 1)
-    if "light_added" in hass.data[DOMAIN]:
+    if BRIGDE_LIGHT_KEY in hass.data[DOMAIN]:
         _LOGGER.debug(f"bridge LED: skipped since it's already added for another node")
         return
 
     a_light = TibberBridgeLedLight(coordinator)
     try:
-        await a_light.led_read(rethrow_on_error=True)
+        await a_light.status_read(rethrow_on_error=True)
     except TibberConsoleError as err:
         if err.code == "0x2":
             _LOGGER.info(f"bridge LED: not supported by this bridge firmware ({err})")
@@ -84,25 +82,16 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
         _LOGGER.warning(f"bridge LED: bridge console not reachable - entity will be created anyway: {err}")
 
     async_add_entities([a_light], update_before_add=False)
-    hass.data[DOMAIN]["light_added"]  = True
+    hass.data[DOMAIN][BRIGDE_LIGHT_KEY] = config_entry.entry_id
 
-class TibberBridgeLedLight(RestoreEntity, LightEntity):
-    _attr_has_entity_name = True
+class TibberBridgeLedLight(TibberLocalConsoleEntity, RestoreEntity, LightEntity):
     _attr_translation_key = "bridge_led"
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_supported_features = LightEntityFeature.EFFECT
     _attr_effect_list = [EFFECT_CUSTOM, EFFECT_STATUS]
-    _attr_should_poll = False
 
     def __init__(self, coordinator: TibberLocalDataUpdateCoordinator):
-        self.coordinator = coordinator
-        self.bridge = coordinator.bridge
-
-        if coordinator.use_conf_entry_title_in_ids:
-            self._attr_unique_id = f"{DOMAIN}.{coordinator.config_entry.title}_{self._attr_translation_key}".lower()
-        else:
-            self._attr_unique_id = f"tibber_local_uid_{coordinator.device_id}_{self._attr_translation_key}".lower()
+        super().__init__(coordinator)
 
         # current bridge state (None = not read yet)
         self._use_custom_color: bool | None = None
@@ -112,7 +101,6 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
 
         # the color to restore when the light is switched on again
         self._last_color: tuple[int, int, int] = DEFAULT_COLOR
-        self._cancel_store = None
 
     @property
     def device_info(self) -> dict:
@@ -129,11 +117,7 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
                 self._last_color = tuple(int(c) for c in last_color)
 
     async def async_will_remove_from_hass(self) -> None:
-        # do not lose a pending flash write when HA stops or the integration is reloaded
-        if self._cancel_store is not None:
-            self._cancel_store()
-            self._cancel_store = None
-            await self._async_store()
+        await super().async_will_remove_from_hass()
 
     # ------------------------------------------------------------------------------------------
     # state
@@ -249,7 +233,7 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
             match = re.search(r"mqtt\.connected:\s*(\w+)", output)
         return match.group(1).lower() == "true" if match else None
 
-    async def led_read(self, rethrow_on_error: bool = False) -> dict:
+    async def status_read(self, rethrow_on_error: bool = False) -> dict:
         try:
             self._use_custom_color = (await self.bridge.console_param_get(CONSOLE_PARAM_USECUSTOMCOLOR)).lower() == "true"
 
@@ -278,23 +262,3 @@ class TibberBridgeLedLight(RestoreEntity, LightEntity):
                 # only enable the light entity if console-writes are allowed
                 # since in any other case the entity does not make much sense...
                 self._attr_available = self.bridge.allow_console_writes
-
-    # ------------------------------------------------------------------------------------------
-    # persist to flash (debounced)
-    # ------------------------------------------------------------------------------------------
-    @callback
-    def _schedule_store(self) -> None:
-        if self._cancel_store is not None:
-            self._cancel_store()
-        self._cancel_store = async_call_later(self.hass, CONSOLE_STORE_DELAY_SECONDS, self._async_store_later)
-
-    async def _async_store_later(self, _now) -> None:
-        self._cancel_store = None
-        await self._async_store()
-
-    async def _async_store(self) -> None:
-        try:
-            await self.bridge.console_param_store()
-            _LOGGER.debug("light._async_store(): Settings stored in bridge flash")
-        except (TibberConsoleError, ClientError, TimeoutError) as err:
-            _LOGGER.warning(f"light._async_store(): Could not store settings in bridge flash: {err}")
