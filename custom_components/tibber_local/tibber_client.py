@@ -216,9 +216,7 @@ class TibberLocalBridge:
             self.node_number = node_num
 
             # websocket stuff...
-            #self.url_ws: Final = f"ws://{a_host}/ws?euid=xxxxxxx"
-            #self.url_ws: Final = f"ws://{a_host}/ws?kind=reading" # this does not work for me right now...
-            self.url_ws: Final = f"ws://{a_host}/ws"
+            self.url_ws = f"ws://{a_host}/ws"
             self.url_ws_host: Final = a_host
 
         # The 'self.node_device_id' will be needed if multiple pulses are connected to the
@@ -343,6 +341,16 @@ class TibberLocalBridge:
             if is_2062_or_higher:
                 # for 2026 we can use again the classic websocket impl...
                 self._use_classic = True
+
+                # but we can use a more specific ws URL
+                #self.url_ws: Final = f"ws://{a_host}/ws?euid=xxxxxxx"
+                #self.url_ws: Final = f"ws://{a_host}/ws?kind=raw,reading,ct&node=1
+                # IMHO 'reading' will also return already decoded data (if decoder module is installed)
+                # what 'ct' does is currently unknown
+                # &node=N should be useful for our parser when more than one node is connected, since
+                # then the parsing for the euid should be obsolete (could same some cpu time)
+                self.url_ws = f"{self.url_ws}?kind=raw&node={self.node_number}"
+
                 # and the console will be reachable via an own WebSocket...
                 self.ws_console_supported = True
                 _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_12-FW code")
@@ -1095,8 +1103,8 @@ class TibberLocalBridge:
 
         except ClientResponseError as cre:
             if hasattr(cre, "status") and cre.status == 404:
-                _LOGGER.info(f"ws_console_connect(): Could not connect to websocket at {self.url_ws} - [HTTP:404] - looks like bridge firmware update '1428-6debbaf6/795-379a5e21' not installed")
-                self.ws_supported = False
+                _LOGGER.info(f"ws_console_connect(): Could not connect to websocket at {self.url_console_ws} - [HTTP:404]")
+                self.ws_console_supported = False
             else:
                 _LOGGER.error(f"ws_console_connect(): Could not connect to websocket: {type(cre).__name__} - {cre}")
         except ClientConnectionError as err:
