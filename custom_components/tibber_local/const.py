@@ -64,7 +64,7 @@ ENUM_MODES: Final = [
 
 ENUM_IMPLEMENTATIONS: Final = [MODE_3_SML_1_04, MODE_10_ImpressionsAmbient, MODE_99_PLAINTEXT]#, MODE_TIBBER_PARSER]
 
-BRIGDE_LIGHT_KEY: Final = "bridge_led_key"
+BRIDGE_LIGHT_KEY: Final = "bridge_led_key"
 BRIDGE_WEBSERVER_KEY: Final = "bridge_webserver_key"
 
 OBIS_DATA_KEY: Final = "obis_data"

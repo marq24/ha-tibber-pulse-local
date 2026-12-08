@@ -77,7 +77,7 @@ from .const import (
     EVENT_BATTERY_LOW,
     CONSOLE_STORE_DELAY_SECONDS,
 
-    BRIGDE_LIGHT_KEY,
+    BRIDGE_LIGHT_KEY,
     BRIDGE_WEBSERVER_KEY,
 )
 from .entity import CustomFriendlyNameEntity
@@ -238,8 +238,8 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             if hass.data[DOMAIN][BRIDGE_WEBSERVER_KEY] == config_entry.entry_id:
                 hass.data[DOMAIN].pop(BRIDGE_WEBSERVER_KEY)
 
-            if hass.data[DOMAIN][BRIGDE_LIGHT_KEY] == config_entry.entry_id:
-                hass.data[DOMAIN].pop(BRIGDE_LIGHT_KEY)
+            if hass.data[DOMAIN][BRIDGE_LIGHT_KEY] == config_entry.entry_id:
+                hass.data[DOMAIN].pop(BRIDGE_LIGHT_KEY)
 
     return unload_ok
 
@@ -282,9 +282,9 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
             # when the console can be accessed and if there i a working API-Token we
             # can add a toggle for the build-in WebServer - allow to toggle it OFF
-            self.buildin_webserver_toggle = False
+            self.support_buildin_webserver_toggle = False
             if the_token is not None and len(the_token) > 0 and write_console:
-                self.buildin_webserver_toggle = True
+                self.support_buildin_webserver_toggle = True
 
             # the communication_mode is not "adjustable" via the options - it will be only set during the
             # initial configuration phase - so we read it from the config_entry.data ONLY!

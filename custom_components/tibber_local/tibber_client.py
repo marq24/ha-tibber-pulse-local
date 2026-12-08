@@ -1138,9 +1138,8 @@ class TibberLocalBridge:
         return self._ws_console_pending_data
 
     def _console_ws_resolve_data(self, payload) -> None:
-        future = self._ws_console_pending_data
-        if future is not None and not future.done():
-            future.set_result(payload)
+        if self._ws_console_pending_data is not None and not self._ws_console_pending_data.done():
+            self._ws_console_pending_data.set_result(payload)
 
     async def _check_console_ws_connection(self):
         if self.ws_console_connected and self._ws_console_obj is not None:
@@ -1180,7 +1179,7 @@ class TibberLocalBridge:
                             async with self._ws_console_msg_buffer_lock:
                                 #_LOGGER.warning("ws_console raw binary: %r (hex=%s)", msg.data, bytes(msg.data).hex())
                                 self._ws_console_msg_byte_buffer.extend(msg.data)
-                            await self._ws_console_schedule_flush(0.1)
+                            await self._ws_console_schedule_flush(0.25)
 
                     elif msg.type == aiohttp.WSMsgType.TEXT:
                         _LOGGER.warning(f"ws_console_connect(): read TEXT data {msg.data}")

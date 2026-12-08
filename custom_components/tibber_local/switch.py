@@ -22,7 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
         _LOGGER.debug(f"Bridge BuildIn WebServer toggle already added for another node")
         return
 
-    if not coordinator.buildin_webserver_toggle:
+    if not coordinator.support_buildin_webserver_toggle:
         _LOGGER.debug(f"Bridge BuildIn WebServer toggle must be ON - no switch added")
         return
 
@@ -30,13 +30,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
     try:
         await a_switch.status_read(rethrow_on_error=True)
     except TibberConsoleError as err:
-        _LOGGER.warning(f"bridge LED: initial read failed - entity will be created anyway: {err}")
+        _LOGGER.warning(f"Bridge BuildIn WebServer: read failed - entity will be created anyway: {err}")
 
     except (ClientError, TimeoutError) as err:
-        _LOGGER.warning(f"bridge LED: bridge console not reachable - entity will be created anyway: {err}")
+        _LOGGER.warning(f"Bridge BuildIn WebServer: console not reachable - entity will be created anyway: {err}")
 
     async_add_entities([a_switch], update_before_add=False)
     hass.data[DOMAIN][BRIDGE_WEBSERVER_KEY] = config_entry.entry_id
+
 
 class TibberBridgeWebServerSwitch(TibberLocalConsoleEntity, RestoreEntity, SwitchEntity):
     _attr_translation_key = "buildin_webserver"
@@ -53,7 +54,7 @@ class TibberBridgeWebServerSwitch(TibberLocalConsoleEntity, RestoreEntity, Switc
             await self.bridge.console_param_set(CONSOLE_PARAM_WEBSERVER, "TRUE")
             self._attr_is_on = True
         except (TibberConsoleError, ClientError, TimeoutError) as err:
-            raise HomeAssistantError(f"Could not switch off the bridge LED: {err}") from err
+            raise HomeAssistantError(f"Could not switch on the bridge BuildIn WebServer: {err}") from err
 
         self.async_write_ha_state()
         self._schedule_store()
@@ -63,7 +64,7 @@ class TibberBridgeWebServerSwitch(TibberLocalConsoleEntity, RestoreEntity, Switc
             await self.bridge.console_param_set(CONSOLE_PARAM_WEBSERVER, "FALSE")
             self._attr_is_on = False
         except (TibberConsoleError, ClientError, TimeoutError) as err:
-            raise HomeAssistantError(f"Could not switch off the bridge LED: {err}") from err
+            raise HomeAssistantError(f"Could not switch off the bridge BuildIn WebServer: {err}") from err
 
         self.async_write_ha_state()
         self._schedule_store()
@@ -77,7 +78,7 @@ class TibberBridgeWebServerSwitch(TibberLocalConsoleEntity, RestoreEntity, Switc
             self._attr_is_on = (await self.bridge.console_param_get(CONSOLE_PARAM_WEBSERVER)).lower() == "true"
 
         except BaseException as err:
-            _LOGGER.info(f"led_read(): bridge LED could not read state from bridge console: {type(err).__name__} - {err}")
+            _LOGGER.info(f"status_read(): Bridge BuildIn WebServer could not read state from bridge console: {type(err).__name__} - {err}")
             self._attr_available = False
             self._attr_is_on = None
             if rethrow_on_error:
