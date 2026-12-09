@@ -26,7 +26,7 @@
           "use_polling": "Altes Polling verfahren nutzen / Daten zyklisch von Bridge anfordern",
           "scan_interval": "Aktualisierungsintervall in Sekunden",
           "node_num": "Node-Nummer",
-          "battery_type": "Batterietyp",
+          "battery_type": "Batterietyp (in Deinem Tibber Pulse)",
           "ignore_errors": "Fehler und Warnungen beim Lesen der Daten nicht protokollieren"
         },
         "data_description": {
@@ -37,7 +37,7 @@
           "use_polling": "Diese Option solltest Du nur dann aktivieren, wenn die Kommunikation via WebSocket bei Dir Probleme verursacht.",
           "scan_interval": "Nur relevant, wenn Du die Option 'Altes Polling verfahren nutzen' aktiviert hast.",
           "node_num": "Experteneinstellung (wenn Dein Pulse nicht als Node1 in der Bridge gelistet wird)",
-          "battery_type": "Optionale Nebenfunktion, die ausschließlich den geschätzten Batteriestand ('battery_estimated') und den Schwellenwert für das 'tibber_local_battery_low'-Ereignis beeinflusst. Unterschiedliche Batterietypen haben verschiedene Spannungsbereiche und Entladekurven. Wenn Du unsicher bist, belasse die Standardeinstellung ('Alkaline AA') – ändere dies nur, wenn Lithium-AA-Batterien oder wiederaufladbare NiMH-Akkus eingesetzt sind."
+          "battery_type": "Optionale Einstellung, die sich ausschließlich auf die Berechnung des geschätzten Batteriestand Deines Tibber Pulse (`battery_estimated`) und den Schwellenwert für das `tibber_local_battery_low`-Ereignis auswirken. Unterschiedliche Batterietypen haben verschiedene Spannungsbereiche und Entladekurven. Wenn Du unsicher bist, belasse die Standardeinstellung ('Alkaline AA') – ändere dies nur, wenn Lithium-AA-Batterien oder wiederaufladbare NiMH-Akkus in Deinem Tibber Puls eingesetzt sind."
         }
       }
     }

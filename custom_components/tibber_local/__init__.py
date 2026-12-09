@@ -72,6 +72,8 @@ from .const import (
     HUB_METRICS_2026_09,
     CLASSIC_HUB_METRIC_MAP,
     BATTERY_PROFILES,
+    BATTERY_PROFILE_KEY_CURVE,
+    BATTERY_PROFILE_KEY_LOW_THRESHOLD,
     BATTERY_LEVEL_ESTIMATED,
     BATTERY_LOW_TIMEOUT,
     EVENT_BATTERY_LOW,
@@ -305,8 +307,8 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             # for our internal battery monitor - we will use a timer to avoid multiple notifications in a short time
             battery_type = config_entry.data.get(CONF_BATTERY_TYPE, DEFAULT_BATTERY_TYPE)
             battery_profile = BATTERY_PROFILES.get(battery_type, BATTERY_PROFILES[DEFAULT_BATTERY_TYPE])
-            self._battery_curve = battery_profile["curve"]
-            self._battery_low_threshold: float = battery_profile["low_threshold"]
+            self._battery_curve = battery_profile[BATTERY_PROFILE_KEY_CURVE]
+            self._battery_low_threshold: float = battery_profile[BATTERY_PROFILE_KEY_LOW_THRESHOLD]
             self._battery_low_timer: asyncio.TimerHandle | None = None
             self._battery_low_notified = False
             self._battery_voltage: float | None = None

@@ -131,19 +131,22 @@ BATTERY_LOW_THRESHOLD: Final = 2.5         # min voltage...
 BATTERY_LOW_TIMEOUT: Final = 2 * 60 * 60   # 2 hours - we will not notify again if the battery is still low and the timer is running
 EVENT_BATTERY_LOW: Final = "tibber_local_battery_low"
 
+BATTERY_PROFILE_KEY_CURVE: Final = "curve"
+BATTERY_PROFILE_KEY_LOW_THRESHOLD: Final = "low_threshold"
+
 # Piecewise-linear discharge curves (pack voltage -> %) and low-battery thresholds per chemistry
 BATTERY_PROFILES: Final = {
     BATTERY_TYPE_ALKALINE: {
-        "curve": ((3.2, 100), (2.4, 0)),
-        "low_threshold": 2.5,
+        BATTERY_PROFILE_KEY_CURVE: ((3.2, 100), (2.4, 0)),
+        BATTERY_PROFILE_KEY_LOW_THRESHOLD: 2.5,
     },
     BATTERY_TYPE_LITHIUM: {
-        "curve": ((3.496, 100), (3.400, 20), (3.280, 8), (3.160, 0)),
-        "low_threshold": 3.28,
+        BATTERY_PROFILE_KEY_CURVE: ((3.496, 100), (3.400, 20), (3.280, 8), (3.160, 0)),
+        BATTERY_PROFILE_KEY_LOW_THRESHOLD: 3.28,
     },
     BATTERY_TYPE_NIMH: {
-        "curve": ((2.70, 100), (2.50, 80), (2.35, 20), (2.10, 0)),
-        "low_threshold": 2.20,
+        BATTERY_PROFILE_KEY_CURVE: ((2.70, 100), (2.50, 80), (2.35, 20), (2.10, 0)),
+        BATTERY_PROFILE_KEY_LOW_THRESHOLD: 2.20,
     },
 }
 
