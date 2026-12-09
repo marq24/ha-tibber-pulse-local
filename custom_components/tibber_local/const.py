@@ -36,6 +36,7 @@ CONFIG_VERSION: Final = 2
 CONFIG_MINOR_VERSION: Final = 2
 
 CONF_NODE_NUMBER: Final = "node_num"
+CONF_BATTERY_TYPE: Final = "battery_type"
 CONF_USE_POLLING: Final = "use_polling"
 CONF_OBIS_CODES: Final = "obis_codes"
 CONF_WRITE_CONSOLE: Final = "write_console"
@@ -112,13 +113,39 @@ IR_METRICS_2026_09: Final = "ir"
 HUB_METRICS_2026_09: Final = "hub"
 
 BATTERY_LEVEL_ESTIMATED: Final = "battery_estimated"
-# PURLY GUESSED VALUES!!
+BATTERY_TYPE_ALKALINE: Final = "alkaline_aa"
+BATTERY_TYPE_LITHIUM: Final = "lithium_aa"
+BATTERY_TYPE_NIMH: Final = "nimh_aa"
+DEFAULT_BATTERY_TYPE: Final = BATTERY_TYPE_ALKALINE
+ENUM_BATTERY_TYPES: Final = [
+    BATTERY_TYPE_ALKALINE,
+    BATTERY_TYPE_LITHIUM,
+    BATTERY_TYPE_NIMH,
+]
+
+# PURLY GUESSED VALUES!! (kept as default Alkaline AA reference)
 BATTERY_MAX_VOLTS: Final = 3.2
 BATTERY_MIN_VOLTS: Final = 2.4
 
 BATTERY_LOW_THRESHOLD: Final = 2.5         # min voltage...
 BATTERY_LOW_TIMEOUT: Final = 2 * 60 * 60   # 2 hours - we will not notify again if the battery is still low and the timer is running
 EVENT_BATTERY_LOW: Final = "tibber_local_battery_low"
+
+# Piecewise-linear discharge curves (pack voltage -> %) and low-battery thresholds per chemistry
+BATTERY_PROFILES: Final = {
+    BATTERY_TYPE_ALKALINE: {
+        "curve": ((3.2, 100), (2.4, 0)),
+        "low_threshold": 2.5,
+    },
+    BATTERY_TYPE_LITHIUM: {
+        "curve": ((3.496, 100), (3.400, 20), (3.280, 8), (3.160, 0)),
+        "low_threshold": 3.28,
+    },
+    BATTERY_TYPE_NIMH: {
+        "curve": ((2.70, 100), (2.50, 80), (2.35, 20), (2.10, 0)),
+        "low_threshold": 2.20,
+    },
+}
 
 # the content of the classic metrics node
 # "hub_attachments": {

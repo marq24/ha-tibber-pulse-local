@@ -26,6 +26,7 @@
           "use_polling": "Altes Polling verfahren nutzen / Daten zyklisch von Bridge anfordern",
           "scan_interval": "Aktualisierungsintervall in Sekunden",
           "node_num": "Node-Nummer",
+          "battery_type": "Batterietyp",
           "ignore_errors": "Fehler und Warnungen beim Lesen der Daten nicht protokollieren"
         },
         "data_description": {
@@ -35,7 +36,8 @@
           "write_console": "Bitte beachte, dass diese Schreibvorgänge tatsächlich permanent sind. Der Schreibzugriff ist derzeit nur notwendig, wenn Du den LED-Modus/die Farbe Deiner Bridge anpassen möchtest.",
           "use_polling": "Diese Option solltest Du nur dann aktivieren, wenn die Kommunikation via WebSocket bei Dir Probleme verursacht.",
           "scan_interval": "Nur relevant, wenn Du die Option 'Altes Polling verfahren nutzen' aktiviert hast.",
-          "node_num": "Experteneinstellung (wenn Dein Pulse nicht als Node1 in der Bridge gelistet wird)"
+          "node_num": "Experteneinstellung (wenn Dein Pulse nicht als Node1 in der Bridge gelistet wird)",
+          "battery_type": "Optionale Nebenfunktion, die ausschließlich den geschätzten Batteriestand ('battery_estimated') und den Schwellenwert für das 'tibber_local_battery_low'-Ereignis beeinflusst. Unterschiedliche Batterietypen haben verschiedene Spannungsbereiche und Entladekurven. Wenn Du unsicher bist, belasse die Standardeinstellung ('Alkaline AA') – ändere dies nur, wenn Lithium-AA-Batterien oder wiederaufladbare NiMH-Akkus eingesetzt sind."
         }
       }
     }
@@ -245,6 +247,15 @@
                        "internal_led_brightness": {"name": "Interner Helligkeitswert"},
                        "is_mqtt_connected": {"name": "Bridge via MQTT verbunden"}
                      }}
+    }
+  },
+  "selector": {
+    "battery_type": {
+      "options": {
+        "alkaline_aa": "Alkaline AA (Standard)",
+        "lithium_aa": "Lithium AA (1,5V Li-FeS2)",
+        "nimh_aa": "NiMH AA (Akku / Wiederaufladbar)"
+      }
     }
   }
 }

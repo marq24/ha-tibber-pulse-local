@@ -26,6 +26,7 @@
           "use_polling": "Use old polling procedure / request data cyclically from Bridge",
           "scan_interval": "Polling Interval in seconds",
           "node_num": "Node Number (expert setting)",
+          "battery_type": "Battery type",
           "ignore_errors": "Do not LOG errors or warnings while parsing data"
         },
         "data_description": {
@@ -33,7 +34,8 @@
           "password": "You find the password on the Tibber Bridge - below the QR-Code",
           "write_console": "Please note that these write operations are permanently. This is currently only required when you want to modify the LED mode/color of your bridge",
           "use_polling": "Only check this option if the communication via websocket is causing issues for you.",
-          "scan_interval": "Only relevant, when you enabled 'Use old polling procedure'"
+          "scan_interval": "Only relevant, when you enabled 'Use old polling procedure'",
+          "battery_type": "Optional side setting that only affects the estimated battery percentage ('battery_estimated') and the 'tibber_local_battery_low' event threshold. Different battery chemistries have different voltage ranges and discharge curves. If you are unsure, keep the default ('Alkaline AA') — only change this if you have installed Lithium AA cells or rechargeable NiMH batteries (Akkus)."
         }
       }
     }
@@ -203,6 +205,15 @@
                        "internal_led_brightness": {"name": "Internal brightness value"},
                        "is_mqtt_connected": {"name": "Bridge via MQTT connected"}
                      }}
+    }
+  },
+  "selector": {
+    "battery_type": {
+      "options": {
+        "alkaline_aa": "Alkaline AA (Default)",
+        "lithium_aa": "Lithium AA (1.5V Li-FeS2)",
+        "nimh_aa": "NiMH AA (Rechargeable / Akku)"
+      }
     }
   }
 }
