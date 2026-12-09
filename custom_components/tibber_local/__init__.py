@@ -218,7 +218,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             else:
                 hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, coordinator.start_watchdog)
 
-        config_entry.async_on_unload(config_entry.add_update_listener(entry_update_listener))
         _LOGGER.info(f"async_setup_entry(): integration setup complete for {config_entry.entry_id}")
         return True
 
@@ -235,17 +234,13 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
             # check if the current removed config_entry has added
             # the WebServer toggle or the LED light
-            if hass.data[DOMAIN][BRIDGE_WEBSERVER_KEY] == config_entry.entry_id:
+            if hass.data[DOMAIN].get(BRIDGE_WEBSERVER_KEY, 'no-id') == config_entry.entry_id:
                 hass.data[DOMAIN].pop(BRIDGE_WEBSERVER_KEY)
 
-            if hass.data[DOMAIN][BRIDGE_LIGHT_KEY] == config_entry.entry_id:
+            if hass.data[DOMAIN].get(BRIDGE_LIGHT_KEY, 'no-id') == config_entry.entry_id:
                 hass.data[DOMAIN].pop(BRIDGE_LIGHT_KEY)
 
     return unload_ok
-
-async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    _LOGGER.debug(f"entry_update_listener(): called for entry: {config_entry.entry_id}")
-    await hass.config_entries.async_reload(config_entry.entry_id)
 
 
 class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
