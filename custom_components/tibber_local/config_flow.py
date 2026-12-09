@@ -35,9 +35,12 @@ from .const import (
     DEFAULT_WRITE_CONSOLE,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_NODE_NUMBER,
+    DEFAULT_BATTERY_TYPE,
+    ENUM_BATTERY_TYPES,
     ENUM_IMPLEMENTATIONS,
     #MODE_TIBBER_PARSER,
     CONF_NODE_NUMBER,
+    CONF_BATTERY_TYPE,
     CONF_IGNORE_READING_ERRORS,
     CONF_USE_POLLING,
     CONF_WRITE_CONSOLE,
@@ -92,6 +95,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._default_write_console = DEFAULT_WRITE_CONSOLE
         self._default_scan_interval = DEFAULT_SCAN_INTERVAL
         self._default_node_number = DEFAULT_NODE_NUMBER
+        self._default_battery_type = DEFAULT_BATTERY_TYPE
         self._default_ignore_errors = False
         self._default_obis_codes = None
         self._node_device_id = None
@@ -180,6 +184,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._default_write_console = entry_data.get(CONF_WRITE_CONSOLE, DEFAULT_WRITE_CONSOLE)
         self._default_scan_interval = entry_data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         self._default_node_number = entry_data.get(CONF_NODE_NUMBER, DEFAULT_NODE_NUMBER)
+        self._default_battery_type = entry_data.get(CONF_BATTERY_TYPE, DEFAULT_BATTERY_TYPE)
         self._default_ignore_errors = entry_data.get(CONF_IGNORE_READING_ERRORS, False)
         self._default_obis_codes = entry_data.get(CONF_OBIS_CODES, None)
         return await self.async_step_user()
@@ -201,6 +206,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             write_console = user_input[CONF_WRITE_CONSOLE]
             scan = user_input[CONF_SCAN_INTERVAL]
             node_num = user_input[CONF_NODE_NUMBER]
+            battery_type = user_input.get(CONF_BATTERY_TYPE, DEFAULT_BATTERY_TYPE)
             ignore_errors = user_input[CONF_IGNORE_READING_ERRORS]
 
             if self.source != SOURCE_RECONFIGURE:
@@ -227,6 +233,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                               CONF_WRITE_CONSOLE: write_console,
                               CONF_SCAN_INTERVAL: scan,
                               CONF_NODE_NUMBER: node_num,
+                              CONF_BATTERY_TYPE: battery_type,
                               CONF_IGNORE_READING_ERRORS: ignore_errors,
                               CONF_ID: self._serial,
                               CONF_DEVICE_ID: self._node_device_id,
@@ -255,6 +262,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                           CONF_WRITE_CONSOLE: self._default_write_console,
                           CONF_SCAN_INTERVAL: self._default_scan_interval,
                           CONF_NODE_NUMBER: self._default_node_number,
+                          CONF_BATTERY_TYPE: self._default_battery_type,
                           CONF_IGNORE_READING_ERRORS: self._default_ignore_errors}
 
         return self.async_show_form(
@@ -285,6 +293,11 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             min=1,
                             max=25,
                             mode=selector.NumberSelectorMode.BOX)),
+                    probatio.Required(CONF_BATTERY_TYPE):
+                        selector.SelectSelector(selector.SelectSelectorConfig(
+                            options=ENUM_BATTERY_TYPES,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                            translation_key=CONF_BATTERY_TYPE)),
                     probatio.Required(CONF_IGNORE_READING_ERRORS):
                         selector.BooleanSelector(),
                 }),

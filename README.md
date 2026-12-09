@@ -102,6 +102,7 @@ Add custom integration using the web interface and follow instruction on screen.
    - Provide the address (hostname or IP) of the Pulse Bridge
    - Provide the password of the Pulse Bridge
    - Provide the update interval (can be 2 Seconds)
+   - _(Optional)_ Select the **Battery type** (`Alkaline AA` by default, `Lithium AA (1.5V Li-FeS2)`, or `NiMH AA`) if you want `battery_estimated` and the `tibber_local_battery_low` event threshold to match your installed cells; if unsure, keep the default (`Alkaline AA`)
    - Provide area where the Tibber Pule Bridge is located
 
 __IMPORTANT to know__: During the setup of this integration, it will be checked if there is at least one OBIS-Code (data field) available from the bridge. If there is no field/data available that can be read, the setup process will fail (with the message that no connection is possible).
