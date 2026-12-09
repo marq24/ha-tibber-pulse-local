@@ -164,6 +164,10 @@ class TibberBridgeLedLight(TibberLocalConsoleEntity, RestoreEntity, LightEntity)
     # commands
     # ------------------------------------------------------------------------------------------
     async def async_turn_on(self, **kwargs: Any) -> None:
+        if self.coordinator.allow_console_writes is False:
+            _LOGGER.info(f"bridge LED: console writes are disabled - ignoring turn_on() request with '{kwargs}'")
+            return False
+
         effect = kwargs.get(ATTR_EFFECT)
         rgb = kwargs.get(ATTR_RGB_COLOR)
         brightness = kwargs.get(ATTR_BRIGHTNESS)
@@ -206,6 +210,10 @@ class TibberBridgeLedLight(TibberLocalConsoleEntity, RestoreEntity, LightEntity)
         self._schedule_store()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        if self.coordinator.allow_console_writes is False:
+            _LOGGER.info(f"bridge LED: console writes are disabled - ignoring turn_off() request with '{kwargs}'")
+            return False
+
         try:
             if self._use_custom_color and self._color not in (None, (0, 0, 0)):
                 self._last_color = self._color

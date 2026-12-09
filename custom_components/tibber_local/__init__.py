@@ -278,12 +278,12 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             # ignore parse errors is only in the OPTIONS (not part of the initial setup)
             ignore_parse_errors = bool(config_entry.data.get(CONF_IGNORE_READING_ERRORS, False))
 
-            write_console = bool(config_entry.data.get(CONF_WRITE_CONSOLE, False))
+            self.allow_console_writes = bool(config_entry.data.get(CONF_WRITE_CONSOLE, False))
 
             # when the console can be accessed and if there i a working API-Token we
             # can add a toggle for the build-in WebServer - allow to toggle it OFF
             self.support_buildin_webserver_toggle = False
-            if the_token is not None and len(the_token) > 0 and write_console:
+            if the_token is not None and len(the_token) > 0 and self.allow_console_writes:
                 self.support_buildin_webserver_toggle = True
 
             # the communication_mode is not "adjustable" via the options - it will be only set during the
@@ -293,7 +293,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             self.bridge = TibberLocalBridge(host=self._host, api_token=the_token, pwd=the_pwd,
                                             websession=async_get_clientsession(hass), node_num=self.node_num,
                                             com_mode=com_mode, options={"ignore_parse_errors": ignore_parse_errors,
-                                                                        "allow_console_writes": write_console},
+                                                                        "allow_console_writes": self.allow_console_writes},
                                             coordinator=self)
 
             self.name = config_entry.title
