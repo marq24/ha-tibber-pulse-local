@@ -17,6 +17,7 @@ from smllib.const import UNITS
 from smllib.errors import CrcError, SmlLibException
 from smllib.sml import SmlListEntry, ObisCode
 
+from .sml_dzg import get_dzg_active_power_raw_value, OBIS_ACTIVE_POWER
 from .const import (
     ENUM_MODES,
     MODE_UNKNOWN,
@@ -688,6 +689,20 @@ class TibberLocalBridge:
 
         await self._finalize_sml_list(temp_obis_values)
 
+    @staticmethod
+    def _apply_dzg_active_power_workaround(sml_frame, sml_list: list):
+        # DZG meters encode positive active power as 'signed' integer without the required leading
+        # 0x00 byte - so values with the highest bit set are read as negative - see sml_dzg.py
+        try:
+            fixed_value = get_dzg_active_power_raw_value(sml_frame)
+            if fixed_value is not None:
+                for entry in sml_list:
+                    if entry.obis == OBIS_ACTIVE_POWER and isinstance(entry.value, Number) and entry.value < 0:
+                        _LOGGER.debug(f"_apply_dzg_active_power_workaround(): {entry.value} -> {fixed_value}")
+                        entry.value = fixed_value
+        except BaseException as exc:
+            _LOGGER.debug(f"_apply_dzg_active_power_workaround(): could not check frame - {type(exc).__name__}: {exc}")
+
     async def mode_03_read_sml(self, payload: bytes, retry_count: int, log_payload: bool):
         # for whatever reason, the data that can be read from the TibberPulse Webserver is
         # not always valid! [I guess there is an issue with an internal buffer in the webserver
@@ -740,6 +755,7 @@ class TibberLocalBridge:
 
                 # if we have a list of SML entries, we can process them
                 if sml_list is not None:
+                    self._apply_dzg_active_power_workaround(sml_frame, sml_list)
                     await self._finalize_sml_list(sml_list)
 
         except (CrcError, BaseException) as exc:
