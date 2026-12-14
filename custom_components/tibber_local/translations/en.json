@@ -35,6 +35,7 @@
           "write_console": "Please note that these write operations are permanently. This is currently only required when you want to modify the LED mode/color of your bridge",
           "use_polling": "Only check this option if the communication via websocket is causing issues for you.",
           "scan_interval": "Only relevant, when you enabled 'Use old polling procedure'",
+          "node_num": "Only relevant if you're using more than one Pulse / your Pulse isn't listed as 'Node 1' in the Bridge.",
           "battery_type": "This optional setting only affects the calculation of the estimated Tibber Pulse battery percentage (`battery_estimated`) and the threshold for the `tibber_local_battery_low` event. Different battery chemistries have different voltage ranges and discharge curves. If you are unsure, keep the default (Alkaline AA). Only change this setting if you are using Lithium AA cells or rechargeable NiMH batteries."
         }
       }

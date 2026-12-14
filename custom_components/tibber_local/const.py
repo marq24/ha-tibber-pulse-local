@@ -41,7 +41,7 @@ CONF_USE_POLLING: Final = "use_polling"
 CONF_OBIS_CODES: Final = "obis_codes"
 CONF_WRITE_CONSOLE: Final = "write_console"
 CONF_IGNORE_READING_ERRORS: Final = "ignore_errors"
-DEFAULT_NODE_NUMBER: Final = 1
+DEFAULT_NODE_NUMBER: Final = -1
 
 MODE_UNKNOWN: Final = -1
 MODE_0_AutoScanMode: Final = 0

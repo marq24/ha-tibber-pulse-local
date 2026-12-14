@@ -378,31 +378,56 @@ class TibberLocalBridge:
         # this must be called when we need a device_id... (when we receive data via websocket)
         self.node_eui_list = []
         try:
+            auto_detect_node_number = False
+            if self.node_number == -1:
+                auto_detect_node_number = True
+
             async with self.web_session.get(self.url_metadata, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as res:
                 try:
                     res.raise_for_status()
                     if res.status == 200:
                         json_resp = await res.json()
-                        for a_node_obj in json_resp:
+                        if auto_detect_node_number and isinstance(json_resp, list) and len(json_resp) == 1:
+                            # in autodetect-mode, AND if we just have a single node in the response...
+                            # then we simply process/take this first entry in the array...
+                            a_node_obj = json_resp[0]
+
                             a_eui = a_node_obj.get("eui", None)
-                            if not a_eui:
-                                _LOGGER.warning(f"get_eui_for_node(): bridge does not provide a 'eui' from: {a_node_obj}")
-                                continue
+                            a_node_num = int(a_node_obj.get("node_id", -1))
+                            if not a_eui or a_node_num == -1:
+                                _LOGGER.warning(f"get_eui_for_node(): autodetect-mode found a node, but it does not contain a valid 'eui' or 'node_id': {a_node_obj}")
+                                return
 
-                            a_eui = a_eui.lower()
-                            self.node_eui_list.append(a_eui)
+                            _LOGGER.debug(f"get_eui_for_node(): {a_node_obj} autodetect-mode found: 'node_id': {a_node_num} with eui: {a_eui}")
+                            self.node_number = a_node_num
+                            self.node_device_id = a_eui
+                            self._nodes_data = a_node_obj
+                            self._LAST_NODES_UPDATE = time_module.time()
+                        else:
+                            if auto_detect_node_number:
+                                _LOGGER.info(f"get_eui_for_node(): autodetect-mode found {len(json_resp)} nodes, but we can only handle 1 node - please set the 'node_id' in the config to the one you want to use: {json_resp}")
+                                self.node_number = 1
 
-                            # have we already set our internal device id?
-                            if self.node_device_id is not None:
-                                continue
+                            for a_node_obj in json_resp:
+                                a_eui = a_node_obj.get("eui", None)
+                                if not a_eui:
+                                    _LOGGER.warning(f"get_eui_for_node(): bridge does not provide a 'eui' from: {a_node_obj}")
+                                    continue
 
-                            if int(a_node_obj.get("node_id", -1)) == self.node_number:
-                                _LOGGER.debug(f"get_eui_for_node(): {a_node_obj} has the 'node_id' matching the one we are looking for: {self.node_number}")
-                                self.node_device_id = a_eui
+                                a_eui = a_eui.lower()
+                                self.node_eui_list.append(a_eui)
 
-                                # storing the values for later use...
-                                self._nodes_data = a_node_obj
-                                self._LAST_NODES_UPDATE = time_module.time()
+                                # have we already set our internal device id?
+                                if self.node_device_id is not None:
+                                    continue
+
+                                if int(a_node_obj.get("node_id", -1)) == self.node_number:
+                                    _LOGGER.debug(f"get_eui_for_node(): {a_node_obj} has the 'node_id' matching the one we are looking for: {self.node_number}")
+                                    self.node_device_id = a_eui
+
+                                    # storing the values for later use...
+                                    self._nodes_data = a_node_obj
+                                    self._LAST_NODES_UPDATE = time_module.time()
 
                 except Exception as exc:
                     if res.status == 401:
@@ -889,7 +914,7 @@ class TibberLocalBridge:
                             break
 
                     if log_payload:
-                        _LOGGER.debug(f"updated_tibber_nodes_if_needed(): metrics response: {self._nodemetrics_data}")
+                        _LOGGER.debug(f"updated_tibber_nodes_if_needed(): metrics response: {self._nodes_data}")
                 except BaseException as exc:
                     _LOGGER.warning(f"updated_tibber_nodes_if_needed(): failed to parse metrics JSON: {type(exc).__name__} - {exc}")
 

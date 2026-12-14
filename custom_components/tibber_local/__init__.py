@@ -326,7 +326,7 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
                         a_device_reg = device_reg.async_get(self.hass)
                         if a_device_reg is not None:
                             if hasattr(a_device_reg, "async_get_device_by_identifier"):
-                                device = a_device_reg.async_get_device_by_identifier(identifier=next(iter(self._device_info["identifiers"])), config_entry_id=self.config_entry.entry_id)
+                                device = a_device_reg.async_get_device_by_identifier(identifier=next(iter(self._device_info["identifiers"])), config_entry_id=self._config_entry.entry_id)
                             else:
                                 device = a_device_reg.async_get_device(identifiers=self._device_info["identifiers"])
                             if device:
@@ -434,10 +434,10 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
                 if self.bridge.node_device_id is not None and len(str(self.bridge.node_device_id)) > 0:
                     # ok we store the 'node_device_id' in the config_entry
-                    if CONF_DEVICE_ID not in self.config_entry.data:
+                    if CONF_DEVICE_ID not in self._config_entry.data:
                         _LOGGER.info(f"init_on_load(): storing node_device_id: {self.bridge.node_device_id} in config_entry for later USE")
-                        new_config_entry_data = {**self.config_entry.data, **{CONF_DEVICE_ID: self.bridge.node_device_id}}
-                        self.hass.config_entries.async_update_entry(self.config_entry, data=new_config_entry_data)
+                        new_config_entry_data = {**self._config_entry.data, **{CONF_DEVICE_ID: self.bridge.node_device_id}}
+                        self.hass.config_entries.async_update_entry(self._config_entry, data=new_config_entry_data)
 
             except BaseException as exception:
                 _LOGGER.warning(f"init_on_load(): (self.bridge.get_eui_for_node) caused {exception}")
