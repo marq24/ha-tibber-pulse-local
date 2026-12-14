@@ -274,7 +274,7 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                           CONF_USE_POLLING: self._default_use_polling,
                           CONF_WRITE_CONSOLE: self._default_write_console,
                           CONF_SCAN_INTERVAL: self._default_scan_interval,
-                          CONF_NODE_NUMBER: str(self._default_node_number),
+                          CONF_NODE_NUMBER: str(int(self._default_node_number)),
                           CONF_BATTERY_TYPE: self._default_battery_type,
                           CONF_IGNORE_READING_ERRORS: self._default_ignore_errors}
 
