@@ -116,6 +116,34 @@ However, **please note that the integration currently supports only one WebSocke
 
 More about [multiple Pulse devices can be found in the Issue #120](https://github.com/marq24/ha-tibber-pulse-local/issues/120).
 
+## Pausing the local connection (e.g. on metered connections)
+
+Each node has a switch **Local connection** (`switch.<name>_local_connection`, in the configuration section of the device). When it is turned off, the integration stops all local communication with the bridge for this node: the WebSocket is closed, no reconnect is attempted and no HTTP requests are made. All data entities of the node are `unavailable` while paused. Turning the switch on again reconnects immediately. The state of the switch survives a restart of Home Assistant.
+
+This is useful when the bridge is connected via a metered connection (e.g. a mobile LTE router) and the high-frequency local data is not needed all the time – for example at night, when the Tibber cloud data is sufficient. Example:
+
+```yaml
+triggers:
+  - trigger: sun
+    event: sunset
+    id: night
+  - trigger: sun
+    event: sunrise
+    id: day
+actions:
+  - if:
+      - condition: trigger
+        id: night
+    then:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.tibberlocal_local_connection
+    else:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.tibberlocal_local_connection
+```
+
 ## Contributing
 
 Bug reports, technical findings and contributions are welcome.
