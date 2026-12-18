@@ -204,7 +204,6 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         self._errors = {}
         if user_input is not None:
-            _LOGGER.warning(f"async_step_user(): {user_input.get(CONF_NODE_NUMBER)} user_input: {user_input}")
             host = user_input[CONF_HOST].lower()
             # make sure we just handle host/ip's - removing http/https
             if host.startswith("http://"):
