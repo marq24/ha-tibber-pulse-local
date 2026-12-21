@@ -110,8 +110,19 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             bridge = TibberLocalBridge(host=host, api_token=api_token, pwd=pwd, websession=a_session, node_num=node_num)
             try:
                 # we MUST init the device_id
-                await bridge.get_eui_for_node()
-                if bridge.node_device_id is not None:
+                a_status, a_resp_info = await bridge.get_eui_for_node()
+                if a_status == 401:
+                    self._errors[CONF_API_TOKEN] = "login_failed"
+                    self._errors[CONF_PASSWORD] = "login_failed"
+                    return False
+
+                elif a_status != 200:
+                    # all other issues here...
+                    self._errors[CONF_HOST] = "unknown_device"
+                    return False
+
+                # a_status == 200, so we have a valid device_id and node_num
+                if a_resp_info == "OK":
                     # check if we have started with a node_num of -1 (auto-detect) - if so, then we must
                     # set the node_num to the one that has been detected by the bridge
                     _LOGGER.debug(f"_test_connection_tibber_local(): Found device_id: {bridge.node_device_id} for node: {bridge.node_number}")

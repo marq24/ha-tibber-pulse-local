@@ -385,7 +385,7 @@ class TibberLocalBridge:
 
         return True
 
-    async def get_eui_for_node(self):
+    async def get_eui_for_node(self) -> tuple[int, str]:
         # this must be called when we need a device_id... (when we receive data via websocket)
         self.node_eui_list = []
         try:
@@ -407,11 +407,13 @@ class TibberLocalBridge:
                             a_node_num = int(a_node_obj.get("node_id", -1))
                             if not a_eui or a_node_num == -1:
                                 _LOGGER.warning(f"get_eui_for_node(): autodetect-mode found a node, but it does not contain a valid 'eui' or 'node_id': {a_node_obj}")
-                                return
+                                return 200, "ERR_NO-VALID-NODE-FOUND"
 
                             _LOGGER.debug(f"get_eui_for_node(): {a_node_obj} autodetect-mode found: 'node_id': {a_node_num} with eui: {a_eui}")
+                            a_eui = a_eui.lower()
                             self.node_number = a_node_num
                             self.node_device_id = a_eui
+                            self.node_eui_list.append(a_eui)
                             self._nodes_data = a_node_obj
                             self._LAST_NODES_UPDATE = time_module.time()
                         else:
@@ -440,13 +442,22 @@ class TibberLocalBridge:
                                     self._nodes_data = a_node_obj
                                     self._LAST_NODES_UPDATE = time_module.time()
 
+                        # final result handling...
+                        if self.node_device_id is not None and len(self.node_eui_list) > 0:
+                            return 200, "OK"
+                        else:
+                            return 200, "ERR_NO-VALID-NODE-FOUND"
+
                 except Exception as exc:
                     if res.status == 401:
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc} - are you sure that you have provided the correct password for your bridge?", stack_info=True)
+                        return res.status, "ERR_NOT-AUTHORIZED"
                     else:
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc}", stack_info=True)
+                        return res.status, "ERR_OTHER-ERROR"
         except Exception as exc:
             _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with OUTER exception: {type(exc).__name__} - {exc}", stack_info=True)
+        return -1, "ERR_OTHER-ERROR"
 
     async def detect_com_mode(self):
         await self.detect_com_mode_from_node_param27()
