@@ -226,6 +226,7 @@ class TibberLocalBridge:
         # there is a '<device ...' header that must be used to identify the actual node.
         # The value will be init by calling 'get_eui_for_node()'
         self.node_device_id = None
+        self.auth_failed = False
 
         # When we support multiple pulse via one brigde, we need to handle multiple device
         # ids (that we collect) in the eui_list...
@@ -377,6 +378,7 @@ class TibberLocalBridge:
     async def get_eui_for_node(self):
         # this must be called when we need a device_id... (when we receive data via websocket)
         self.node_eui_list = []
+        self.auth_failed = False
         try:
             auto_detect_node_number = False
             if self.node_number == -1:
@@ -431,6 +433,7 @@ class TibberLocalBridge:
 
                 except Exception as exc:
                     if res.status == 401:
+                        self.auth_failed = True
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc} - are you sure that you have provided the correct password for your bridge?", stack_info=True)
                     else:
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc}", stack_info=True)

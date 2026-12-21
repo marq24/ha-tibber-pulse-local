@@ -138,6 +138,10 @@ class TibberLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         return await self._test_data_available(bridge, host)
                     else:
                         self._errors[CONF_HOST] = "unknown_mode"
+                elif bridge.auth_failed:
+                    # HTTP 401 - wrong password or (since the newer FW) a missing/invalid API-Token
+                    self._errors[CONF_API_TOKEN] = "login_failed"
+                    self._errors[CONF_PASSWORD] = "login_failed"
                 else:
                     self._errors[CONF_HOST] = "unknown_device"
 
