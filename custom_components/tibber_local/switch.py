@@ -107,7 +107,7 @@ class TibberLocalConnectionSwitch(CustomFriendlyNameEntity, RestoreEntity, Switc
 
     def __init__(self, coordinator: TibberLocalDataUpdateCoordinator):
         super().__init__(coordinator)
-        self.entity_id = f"{Platform.SWITCH}.{slugify(coordinator._config_entry.title)}_{self._attr_translation_key}".lower()
+        self.entity_id = f"{Platform.SWITCH}.{slugify(coordinator.config_entry.title)}_{self._attr_translation_key}".lower()
 
     @property
     def device_info(self) -> dict:
