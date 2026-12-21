@@ -297,6 +297,10 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
             self._watchdog = None
             self._a_task = None
 
+            # when paused (via the 'local connection' switch) we do not communicate with the
+            # bridge at all (no websocket, no http polling) - all data entities are 'unavailable'
+            self.paused = False
+
             self._use_websocket_in_config = not config_entry.data.get(CONF_USE_POLLING, DEFAULT_USE_POLLING)
             self._device_info = None
             self._device_info_model_raw = None
@@ -414,8 +418,33 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
             self._a_task = None
 
+    async def async_set_paused(self, paused: bool) -> None:
+        """Pause or resume the complete local communication with the bridge (websocket AND http polling)."""
+        if self.paused == paused:
+            return
+
+        self.paused = paused
+        if paused:
+            _LOGGER.info(f"async_set_paused(): local communication with the bridge PAUSED")
+            # the watchdog stays registered - it simply does nothing while we are paused
+            self._check_for_ws_task_and_cancel_if_running()
+            await self.bridge.ws_close_and_prepare_to_terminate()
+            # let all entities know, that they are 'unavailable' now
+            self.async_update_listeners()
+        else:
+            _LOGGER.info(f"async_set_paused(): local communication with the bridge RESUMED")
+            if self._use_websocket_in_config:
+                # reconnect the websocket right away (and do not wait for the next watchdog interval)
+                await self._async_watchdog_check()
+            # fetch the current data (the websocket might need some seconds to deliver data)
+            await self.async_request_refresh()
+
     async def _async_watchdog_check(self, *_):
         """Reconnect the websocket if it fails."""
+        if self.paused:
+            _LOGGER.debug(f"_async_watchdog_check(): Watchdog: skipped, since local communication is paused")
+            return
+
         if not self.bridge.ws_supported:
             _LOGGER.info(f"_async_watchdog_check(): Watchdog: terminated, cause bridge reported 'ws_supported' = false")
             self.stop_watchdog()
@@ -489,8 +518,9 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         try:
-            should_call_update = True
-            if self._use_websocket_in_config:
+            # while paused, we must not request any data from the bridge
+            should_call_update = not self.paused
+            if should_call_update and self._use_websocket_in_config:
                 max_data_age_in_seconds = min(int(self._integration_update_interval_in_seconds * 1.5), 60)
                 if await self.bridge.is_datastream_alive(delay=max_data_age_in_seconds):
                     _LOGGER.debug(f"_async_update_data(): called - skipped [datastream is alive [not older then {max_data_age_in_seconds} sec - configured interval is: {self._integration_update_interval_in_seconds} sec]")
@@ -797,6 +827,9 @@ class TibberLocalEntity(CustomFriendlyNameEntity):
 
     @property
     def available(self):
+        if self.coordinator.paused:
+            return False
+
         super_val = self.coordinator.last_update_success and self.coordinator.data is not None and len(self.coordinator.data) > 0
         if super_val:
             if self.entity_description.tag.section == OBIS_DATA_KEY and len(self.coordinator.data.get(OBIS_DATA_KEY, {})) == 0:
