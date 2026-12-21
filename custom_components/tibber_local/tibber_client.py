@@ -1197,7 +1197,7 @@ class TibberLocalBridge:
         _LOGGER.debug(f"check_console_ws(): we need to connect to the console websocket...")
         if self._coordinator is not None:
             # we might/should/MUST move this to the _coordinator!
-            self._a_console_task = self._coordinator._config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
+            self._a_console_task = self._coordinator.config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
             _LOGGER.debug(f"check_console_ws(): started console ws task: {self._a_console_task}")
 
             if self._a_console_task is not None:
@@ -1593,7 +1593,7 @@ class TibberLocalBridge:
 
         # we want to trigger the "ws-connection-state" update...
         if self._coordinator is not None:
-            async_call_later(self._coordinator.hass, 5, self._coordinator.call_later_update_device_registry)
+            self._coordinator.schedule_device_registry_update(5)
 
     async def ws_close_and_prepare_to_terminate(self):
         try:
