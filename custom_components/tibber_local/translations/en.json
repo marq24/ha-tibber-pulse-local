@@ -7,7 +7,7 @@
     "error": {
       "missing_credentials_api": "is missing or specify bridge password",
       "missing_credentials_pwd": "is missing or specify API-Token with 'full' or 'auth + stream' access",
-      "login_failed": "Login failed - please check host and/or password",
+      "login_failed": "Login failed - please check API-Token or password",
       "cannot_connect": "Failed to connect",
       "unknown": "Unknown error",
       "no_data": "Could not read any data from device",

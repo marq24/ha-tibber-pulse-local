@@ -107,6 +107,11 @@ class TibberBridgeLedLight(TibberLocalConsoleEntity, RestoreEntity, LightEntity)
     def device_info(self) -> dict:
         return self.coordinator.get_device_info()
 
+    @property
+    def available(self) -> bool:
+        """Return if entity is available."""
+        return self._attr_available and super().available
+
     # ------------------------------------------------------------------------------------------
     # lifecycle
     # ------------------------------------------------------------------------------------------

@@ -311,24 +311,33 @@ class TibberLocalBridge:
         is_1794_or_higher = False
         is_2062_or_higher = False
         avail_modules = []
-        if await self._check_api_endpoint(self.url_test):
-            if self._test_data is not None and "esp32_fw_v" in self._test_data:
-                fw_version_str = self._test_data.get("esp32_fw_v")
-                _LOGGER.debug(f"_check_and_apply_fw_version(): extracted esp32 FW version: {fw_version_str} - {self._test_data}")
-                try:
-                    fw_int_code = int(fw_version_str.split("-")[0])
-                    # the first fw we are aware of that use the new URLs is 1794-03b6cbaf
-                    if fw_int_code >= 1794:
-                        is_1794_or_higher = True
+        # If we canÄt call/reach the test URL of the bridge then it's impossible
+        # to detect the fw version - which makes it impossible to use the correct
+        # URL's for the different data requests... so better to stop with the init!
+        if not await self._check_api_endpoint(self.url_test):
+            _LOGGER.info(f"check_and_apply_fw_version(): FAILED - integration init is not possible")
+            return False
+        if self._test_data is None:
+            _LOGGER.info(f"check_and_apply_fw_version(): FAILED - 'self._test_data' is 'None' - integration init is not possible")
+            return False
 
-                    # with 2062-0e596b9c the bridge support
-                    # 1. console via websocket
-                    # 2. auth via an api-token!
-                    if fw_int_code >= 2062:
-                        is_2062_or_higher = True
+        if self._test_data is not None and "esp32_fw_v" in self._test_data:
+            fw_version_str = self._test_data.get("esp32_fw_v")
+            _LOGGER.debug(f"check_and_apply_fw_version(): extracted esp32 FW version: {fw_version_str} - {self._test_data}")
+            try:
+                fw_int_code = int(fw_version_str.split("-")[0])
+                # the first fw we are aware of that use the new URLs is 1794-03b6cbaf
+                if fw_int_code >= 1794:
+                    is_1794_or_higher = True
 
-                except BaseException as exc:
-                    _LOGGER.debug(f"_check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
+                # with 2062-0e596b9c the bridge support
+                # 1. console via websocket
+                # 2. auth via an api-token!
+                if fw_int_code >= 2062:
+                    is_2062_or_higher = True
+
+            except BaseException as exc:
+                _LOGGER.debug(f"check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
 
         # NO implementation of a working 'reading' parser...
         # if is_2062_or_higher:
@@ -364,17 +373,19 @@ class TibberLocalBridge:
 
                 # and the console will be reachable via an own WebSocket...
                 self.ws_console_supported = True
-                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_12-FW code")
+                _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using 2026_12-FW code")
             else:
-                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_09-FW code")
+                _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using 2026_09-FW code")
 
         else:
-            _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using CLASSIC-FW code")
+            _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using CLASSIC-FW code")
             self._use_classic = True
             self.url_data = self.url_data_classic
             self.url_metrics = self.url_metrics_classic
 
-    async def get_eui_for_node(self):
+        return True
+
+    async def get_eui_for_node(self) -> tuple[int, str]:
         # this must be called when we need a device_id... (when we receive data via websocket)
         self.node_eui_list = []
         try:
@@ -396,11 +407,13 @@ class TibberLocalBridge:
                             a_node_num = int(a_node_obj.get("node_id", -1))
                             if not a_eui or a_node_num == -1:
                                 _LOGGER.warning(f"get_eui_for_node(): autodetect-mode found a node, but it does not contain a valid 'eui' or 'node_id': {a_node_obj}")
-                                return
+                                return 200, "ERR_NO-VALID-NODE-FOUND"
 
                             _LOGGER.debug(f"get_eui_for_node(): {a_node_obj} autodetect-mode found: 'node_id': {a_node_num} with eui: {a_eui}")
+                            a_eui = a_eui.lower()
                             self.node_number = a_node_num
                             self.node_device_id = a_eui
+                            self.node_eui_list.append(a_eui)
                             self._nodes_data = a_node_obj
                             self._LAST_NODES_UPDATE = time_module.time()
                         else:
@@ -429,13 +442,22 @@ class TibberLocalBridge:
                                     self._nodes_data = a_node_obj
                                     self._LAST_NODES_UPDATE = time_module.time()
 
+                        # final result handling...
+                        if self.node_device_id is not None and len(self.node_eui_list) > 0:
+                            return 200, "OK"
+                        else:
+                            return 200, "ERR_NO-VALID-NODE-FOUND"
+
                 except Exception as exc:
                     if res.status == 401:
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc} - are you sure that you have provided the correct password for your bridge?", stack_info=True)
+                        return res.status, "ERR_NOT-AUTHORIZED"
                     else:
                         _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with INNER exception: {type(exc).__name__} - {exc}", stack_info=True)
+                        return res.status, "ERR_OTHER-ERROR"
         except Exception as exc:
             _LOGGER.warning(f"get_eui_for_node(): access to bridge failed with OUTER exception: {type(exc).__name__} - {exc}", stack_info=True)
+        return -1, "ERR_OTHER-ERROR"
 
     async def detect_com_mode(self):
         await self.detect_com_mode_from_node_param27()
@@ -517,7 +539,8 @@ class TibberLocalBridge:
 
     async def read_tibber_local(self, mode: int, retry_count: int, log_payload: bool = False):
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            if not await self.check_and_apply_fw_version():
+                return False
 
         _LOGGER.debug(f"read_tibber_local(): start[{retry_count}] - mode: {mode} request: {self.url_data}")
         # on init we wait up to 60 seconds till we get a reply from the bridge (when HA is starting, plenty of
@@ -866,7 +889,8 @@ class TibberLocalBridge:
         self._node_metrics_update_is_running = True
         try:
             if self.url_metrics is None:
-                await self.check_and_apply_fw_version()
+                if not await self.check_and_apply_fw_version():
+                    return
 
             _LOGGER.debug(f"updated_tibber_nodes_metrics_if_needed(): request: {self.url_metrics}")
             async with self.web_session.get(self.url_metrics, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as res:
@@ -1173,7 +1197,7 @@ class TibberLocalBridge:
         _LOGGER.debug(f"check_console_ws(): we need to connect to the console websocket...")
         if self._coordinator is not None:
             # we might/should/MUST move this to the _coordinator!
-            self._a_console_task = self._coordinator._config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
+            self._a_console_task = self._coordinator.config_entry.async_create_background_task(self._coordinator.hass, self.ws_console_connect(), "ws_console_connection")
             _LOGGER.debug(f"check_console_ws(): started console ws task: {self._a_console_task}")
 
             if self._a_console_task is not None:
@@ -1313,7 +1337,8 @@ class TibberLocalBridge:
     async def ws_connect(self):
         # make sure we have run the FW detection...
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            if not await self.check_and_apply_fw_version():
+                return False
 
         # we should always try first, if the default WebSocket implementation will
         # work (could be that another FW update will bring that back to live) - and
@@ -1568,7 +1593,7 @@ class TibberLocalBridge:
 
         # we want to trigger the "ws-connection-state" update...
         if self._coordinator is not None:
-            async_call_later(self._coordinator.hass, 5, self._coordinator.call_later_update_device_registry)
+            self._coordinator.schedule_device_registry_update(5)
 
     async def ws_close_and_prepare_to_terminate(self):
         try:
