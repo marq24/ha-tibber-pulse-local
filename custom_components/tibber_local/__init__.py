@@ -444,7 +444,8 @@ class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
 
         # we must check if the new FW is active (and we must use the adjusted URLs
         _LOGGER.debug(f"init_on_load(): check the working URLs")
-        await self.bridge.check_and_apply_fw_version()
+        if not await self.bridge.check_and_apply_fw_version():
+            return False
 
         bridge_data = self.bridge._obis_values
         if bridge_data is None or len(bridge_data) == 0:

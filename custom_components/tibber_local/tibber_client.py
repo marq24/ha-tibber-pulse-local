@@ -311,24 +311,33 @@ class TibberLocalBridge:
         is_1794_or_higher = False
         is_2062_or_higher = False
         avail_modules = []
-        if await self._check_api_endpoint(self.url_test):
-            if self._test_data is not None and "esp32_fw_v" in self._test_data:
-                fw_version_str = self._test_data.get("esp32_fw_v")
-                _LOGGER.debug(f"_check_and_apply_fw_version(): extracted esp32 FW version: {fw_version_str} - {self._test_data}")
-                try:
-                    fw_int_code = int(fw_version_str.split("-")[0])
-                    # the first fw we are aware of that use the new URLs is 1794-03b6cbaf
-                    if fw_int_code >= 1794:
-                        is_1794_or_higher = True
+        # If we canÄt call/reach the test URL of the bridge then it's impossible
+        # to detect the fw version - which makes it impossible to use the correct
+        # URL's for the different data requests... so better to stop with the init!
+        if not await self._check_api_endpoint(self.url_test):
+            _LOGGER.info(f"check_and_apply_fw_version(): FAILED - integration init is not possible")
+            return False
+        if self._test_data is None:
+            _LOGGER.info(f"check_and_apply_fw_version(): FAILED - 'self._test_data' is 'None' - integration init is not possible")
+            return False
 
-                    # with 2062-0e596b9c the bridge support
-                    # 1. console via websocket
-                    # 2. auth via an api-token!
-                    if fw_int_code >= 2062:
-                        is_2062_or_higher = True
+        if self._test_data is not None and "esp32_fw_v" in self._test_data:
+            fw_version_str = self._test_data.get("esp32_fw_v")
+            _LOGGER.debug(f"check_and_apply_fw_version(): extracted esp32 FW version: {fw_version_str} - {self._test_data}")
+            try:
+                fw_int_code = int(fw_version_str.split("-")[0])
+                # the first fw we are aware of that use the new URLs is 1794-03b6cbaf
+                if fw_int_code >= 1794:
+                    is_1794_or_higher = True
 
-                except BaseException as exc:
-                    _LOGGER.debug(f"_check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
+                # with 2062-0e596b9c the bridge support
+                # 1. console via websocket
+                # 2. auth via an api-token!
+                if fw_int_code >= 2062:
+                    is_2062_or_higher = True
+
+            except BaseException as exc:
+                _LOGGER.debug(f"check_and_apply_fw_version() could not extract fw number from '{fw_version_str}' - {type(exc).__name__}: {exc}")
 
         # NO implementation of a working 'reading' parser...
         # if is_2062_or_higher:
@@ -364,15 +373,17 @@ class TibberLocalBridge:
 
                 # and the console will be reachable via an own WebSocket...
                 self.ws_console_supported = True
-                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_12-FW code")
+                _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using 2026_12-FW code")
             else:
-                _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using 2026_09-FW code")
+                _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using 2026_09-FW code")
 
         else:
-            _LOGGER.debug(f"_check_and_apply_fw_version(): RESULT using CLASSIC-FW code")
+            _LOGGER.debug(f"check_and_apply_fw_version(): RESULT using CLASSIC-FW code")
             self._use_classic = True
             self.url_data = self.url_data_classic
             self.url_metrics = self.url_metrics_classic
+
+        return True
 
     async def get_eui_for_node(self):
         # this must be called when we need a device_id... (when we receive data via websocket)
@@ -517,7 +528,8 @@ class TibberLocalBridge:
 
     async def read_tibber_local(self, mode: int, retry_count: int, log_payload: bool = False):
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            if not await self.check_and_apply_fw_version():
+                return False
 
         _LOGGER.debug(f"read_tibber_local(): start[{retry_count}] - mode: {mode} request: {self.url_data}")
         # on init we wait up to 60 seconds till we get a reply from the bridge (when HA is starting, plenty of
@@ -866,7 +878,8 @@ class TibberLocalBridge:
         self._node_metrics_update_is_running = True
         try:
             if self.url_metrics is None:
-                await self.check_and_apply_fw_version()
+                if not await self.check_and_apply_fw_version():
+                    return
 
             _LOGGER.debug(f"updated_tibber_nodes_metrics_if_needed(): request: {self.url_metrics}")
             async with self.web_session.get(self.url_metrics, headers=self.REQ_HEADERS_BASIC_AUTH, ssl=False, timeout=10.0) as res:
@@ -1313,7 +1326,8 @@ class TibberLocalBridge:
     async def ws_connect(self):
         # make sure we have run the FW detection...
         if self.url_data is None:
-            await self.check_and_apply_fw_version()
+            if not await self.check_and_apply_fw_version():
+                return False
 
         # we should always try first, if the default WebSocket implementation will
         # work (could be that another FW update will bring that back to live) - and
