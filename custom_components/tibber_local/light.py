@@ -63,6 +63,10 @@ def ha_to_device(value: int) -> int:
 async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, async_add_entities):
     coordinator: TibberLocalDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
 
+    # when console writes are disabled, we don't create the bridge LED entity at all - it would be useless
+    if not coordinator.bridge.allow_console_writes:
+        return
+
     # the LED belongs to the bridge, not to a node - if multiple nodes are configured (one config
     # entry per node) we only create the LED once (for node 1)
     if BRIDGE_LIGHT_KEY in hass.data[DOMAIN]:
