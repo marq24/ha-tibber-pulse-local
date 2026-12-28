@@ -235,7 +235,8 @@
                     }}
     },
     "switch": {
-      "buildin_webserver": {"name": "Webserver immer aktiv"}
+      "buildin_webserver": {"name": "Webserver immer aktiv"},
+      "local_connection": {"name": "Lokale Verbindung"}
     },
     "light": {
       "bridge_led": {"name": "Bridge-LED",
