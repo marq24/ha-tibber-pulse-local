@@ -19,12 +19,10 @@ from typing import Any
 
 from aiohttp import ClientError
 from homeassistant.components.light import (
-    ATTR_BRIGHTNESS,
-    ATTR_EFFECT,
-    ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
+    LightEntityStateAttribute
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -177,9 +175,9 @@ class TibberBridgeLedLight(TibberLocalConsoleEntity, RestoreEntity, LightEntity)
             _LOGGER.info(f"bridge LED: console writes are disabled - ignoring turn_on() request with '{kwargs}'")
             return False
 
-        effect = kwargs.get(ATTR_EFFECT)
-        rgb = kwargs.get(ATTR_RGB_COLOR)
-        brightness = kwargs.get(ATTR_BRIGHTNESS)
+        effect = kwargs.get(LightEntityStateAttribute.EFFECT)
+        rgb = kwargs.get(LightEntityStateAttribute.RGB_COLOR)
+        brightness = kwargs.get(LightEntityStateAttribute.BRIGHTNESS)
 
         try:
             if brightness is not None:
