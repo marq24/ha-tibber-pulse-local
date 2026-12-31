@@ -24,6 +24,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry, device_registry as device_reg
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import EntityDescription
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 try:
@@ -243,6 +244,19 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry):
                 hass.data[DOMAIN].pop(BRIDGE_LIGHT_KEY)
 
     return unload_ok
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry) -> bool:
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    # Only handle devices belonging to this integration/config entry
+    if hasattr(device_entry, "config_entry_id") and config_entry.entry_id != device_entry.config_entry_id:
+        return False
+
+    if not any(identifier[0] == DOMAIN for identifier in device_entry.identifiers):
+        return False
+
+    # Allow removing dynamic child devices like vehicles/loadpoints.
+    return coordinator is not None
 
 
 class TibberLocalDataUpdateCoordinator(DataUpdateCoordinator):
