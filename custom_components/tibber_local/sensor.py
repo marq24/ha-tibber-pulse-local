@@ -67,16 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
 
 
 class TibberLocalSensor(TibberLocalEntity, SensorEntity):
-    def __init__(
-            self,
-            coordinator: TibberLocalDataUpdateCoordinator,
-            description: SensorEntityDescription
-    ):
+    def __init__(self, coordinator: TibberLocalDataUpdateCoordinator, description: SensorEntityDescription):
         """Initialize a singular value sensor."""
         super().__init__(coordinator=coordinator, description=description)
 
         key = self.entity_description.key.lower()
-        self.entity_id = f"{Platform.SENSOR}.{slugify(self.coordinator.config_entry.title)}_{key}".lower()
+        self.entity_id = f"{Platform.SENSOR.value}.{slugify(self.coordinator.config_entry.title)}_{key}".lower()
 
         # we use the "key" also as our internal translation-key - and EXTREMELY important we have
         self._attr_translation_key = key

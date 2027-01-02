@@ -110,35 +110,35 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
     if config_entry.version == 2 and config_entry.minor_version == 0:
         # update from 2.0 to 2.1 [ensure that all unique_id's are lower case!]
-        _LOGGER.info(f"async_migrate_entry(): Migration: from v{config_entry.version}.{config_entry.minor_version} to v{CONFIG_VERSION}.{CONFIG_MINOR_VERSION}")
-        registry = entity_registry.async_get(hass)
+        _LOGGER.info(f"async_migrate_entry(): Migration: from v{config_entry.version}.{config_entry.minor_version} to v2.1")
+        a_registry = entity_registry.async_get(hass)
 
         # 1'st run - ensure that all 'unique_id' are lower case...
-        entities = entity_registry.async_entries_for_config_entry(registry, config_entry.entry_id)
-        for a_entity in entities:
+        all_entities_for_config_entry = entity_registry.async_entries_for_config_entry(a_registry, config_entry.entry_id)
+        for a_entity in all_entities_for_config_entry:
             if a_entity.unique_id != a_entity.unique_id.lower():
                 new_unique_id = a_entity.unique_id.lower()
                 _LOGGER.info(f"async_migrate_entry(): Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} updated!")
-                for already_existing_entity in entities:
+                for already_existing_entity in all_entities_for_config_entry:
                     if already_existing_entity.unique_id == new_unique_id:
                         _LOGGER.info(f"async_migrate_entry(): Entity ID: {a_entity.entity_id}, Unique ID: {new_unique_id} already exists! - Will PURGE previous {already_existing_entity.entity_id}")
-                        registry.async_remove(already_existing_entity.entity_id)
+                        a_registry.async_remove(already_existing_entity.entity_id)
 
-                registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
+                a_registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
 
         # 2'nd run - add the DOMAIN...
-        entities = entity_registry.async_entries_for_config_entry(registry, config_entry.entry_id)
+        all_entities_for_config_entry = entity_registry.async_entries_for_config_entry(a_registry, config_entry.entry_id)
         prefix = f"{DOMAIN.lower()}.".lower()
-        for a_entity in entities:
+        for a_entity in all_entities_for_config_entry:
             if not a_entity.unique_id.startswith(prefix):
                 new_unique_id = f"{DOMAIN}.{a_entity.unique_id}".lower()
                 _LOGGER.debug(f"async_migrate_entry(): Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} will be updated!")
-                registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
+                a_registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
 
-        hass.config_entries.async_update_entry(config_entry, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
+        hass.config_entries.async_update_entry(config_entry, version=2, minor_version=1)
         _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
 
-    # unique_id migration...
+    # unique_id migration - from 2.1 to 2.2...
     if config_entry.version == 2 and config_entry.minor_version == 1:
         # first thing we must to is we must check if there is a device_id available.
         if CONF_DEVICE_ID in config_entry.data and config_entry.data.get(CONF_DEVICE_ID, None) is not None:
@@ -151,13 +151,13 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
             _LOGGER.info(f"async_migrate_entry(): Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
 
-            registry = entity_registry.async_get(hass)
-            entities = entity_registry.async_entries_for_config_entry(registry, config_entry.entry_id)
+            a_registry = entity_registry.async_get(hass)
+            all_entities_for_config_entry = entity_registry.async_entries_for_config_entry(a_registry, config_entry.entry_id)
 
             # the current (aka OLD) unique_id impl:
             # return f"{DOMAIN}.{self._title}_{self.entity_description.key}".lower()
             old_uuid_prefix = f"{DOMAIN}.{config_entry.title}_".lower()
-            for a_entity in entities:
+            for a_entity in all_entities_for_config_entry:
                 if a_entity.unique_id.startswith(old_uuid_prefix):
 
                     # 1. we have to get the raw entity key
@@ -168,13 +168,13 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
                         _LOGGER.info(f"Will update Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} to {new_unique_id}")
 
                         # this is here just as fallback (should not happen at all)...
-                        for already_existing_entity in entities:
+                        for already_existing_entity in all_entities_for_config_entry:
                             if already_existing_entity.unique_id == new_unique_id:
                                 _LOGGER.info(f"Entity ID: {a_entity.entity_id}, Unique ID: {new_unique_id} already exists! - Will PURGE previous {already_existing_entity.entity_id}")
-                                registry.async_remove(already_existing_entity.entity_id)
+                                a_registry.async_remove(already_existing_entity.entity_id)
 
-                        # finally saving the new unique_id to the entity registry...
-                        registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
+                        # finally saving the new unique_id to the entity a_registry...
+                        a_registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
 
             # finally PURGING all existing devices of the config Entry - since we will now use the device_id as identifier!
             try:
@@ -187,7 +187,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             except BaseException as ex:
                 _LOGGER.warning(f"async_migrate_entry(): failed: {type(ex).__name__} - {ex}")
 
-            hass.config_entries.async_update_entry(config_entry, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
+            hass.config_entries.async_update_entry(config_entry, version=2, minor_version=2)
             _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
 
     return True
