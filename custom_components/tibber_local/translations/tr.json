@@ -1,0 +1,277 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Entegrasyon zaten yapılandırılmış",
+      "reconfigure_successful": "Yeniden yapılandırma başarılı oldu"
+    },
+    "error": {
+      "missing_credentials_api": "eksik veya köprü parolasını belirtin",
+      "missing_credentials_pwd": "eksik veya 'full' ya da 'auth + stream' erişimli API belirteci belirtin",
+      "login_failed": "Oturum açma başarısız oldu - lütfen sunucu adresini ve/veya parolayı kontrol edin",
+      "cannot_connect": "Bağlantı başarısız oldu",
+      "unknown": "Bilinmeyen hata",
+      "no_data": "Cihazdan hiçbir veri okunamadı",
+      "unknown_mode": "Lütfen IP/sunucu adresini veya girilen Düğüm Numarasını kontrol edin - bilgilerinizin doğru olduğundan eminseniz Tibber Pulse henüz desteklenmeyen bir protokol üzerinden iletişim kuruyor demektir - lütfen DEBUG günlük çıktısı oluşturup GitHub'da bir kayıt açın - örnek veriye ihtiyacım var - teşekkürler",
+      "unknown_device": "Lütfen IP/sunucu adresini veya girilen Düğüm Numarasını kontrol edin - cihaz kimliği algılanamadı, lütfen şu URL'yi kontrol edin: `http://admin:[BRIDGE_PASSWORD]@[YOUR_IP]/nodes.json`"
+    },
+    "step": {
+      "user": {
+        "description": "Lütfen Tibber Pulse Köprünüz için yerel bağlantı bilgilerini girin.\n\n\n'webserver_force_enable' bayrağını etkinleştirmiş olmalısınız!\n\n\nYapılandırmayla ilgili yardıma ihtiyacınız varsa şuraya bakın: {repo}",
+        "data": {
+          "name": "Görünen ad",
+          "host": "Tibber Pulse Köprüsünün IP adresi veya ana bilgisayar adı",
+          "api_token": "'full' veya 'auth + stream' erişimli API belirteci",
+          "password": "Köprü parolanız",
+          "write_console": "Entegrasyonun köprünün ESP32 belleğine yazmasına izin ver.",
+          "use_polling": "Eski yoklama yöntemini kullan / Köprüden verileri düzenli aralıklarla iste",
+          "scan_interval": "Yoklama aralığı (saniye)",
+          "node_num": "Düğüm Numarası (uzman ayarı)",
+          "battery_type": "Pil türü (Tibber Pulse cihazınızdaki)",
+          "ignore_errors": "Veri ayrıştırılırken hata veya uyarıları günlüğe kaydetme"
+        },
+        "data_description": {
+          "api_token": "Tibber Bridge aygıt yazılımıyla (2062-0e596b9c veya daha yeni sürümlerde desteklenir) yerel API belirteçlerini yönetebilirsiniz. 'http://[YOUR_IP]/tokens/' adresine giderek bir API belirteci oluşturun",
+          "password": "Parolayı Tibber Bridge üzerinde, QR kodunun altında bulabilirsiniz",
+          "write_console": "Bu yazma işlemlerinin kalıcı olduğunu unutmayın. Şu anda yalnızca köprünüzün LED modunu/rengini değiştirmek istediğinizde gereklidir",
+          "use_polling": "Bu seçeneği yalnızca WebSocket üzerinden iletişim sorun yaşıyorsanız işaretleyin.",
+          "scan_interval": "Yalnızca 'Eski yoklama yöntemini kullan' etkinleştirildiğinde geçerlidir",
+          "node_num": "Yalnızca birden fazla Pulse kullanıyorsanız veya Pulse cihazınız Köprüde 'Node 1' olarak listelenmiyorsa geçerlidir.",
+          "battery_type": "Bu isteğe bağlı ayar yalnızca tahmini Tibber Pulse pil yüzdesinin (`battery_estimated`) hesaplanmasını ve `tibber_local_battery_low` olayı eşiğini etkiler. Farklı pil kimyalarının farklı voltaj aralıkları ve deşarj eğrileri vardır. Emin değilseniz varsayılanı (Alkalin AA) koruyun. Bu ayarı yalnızca Lityum AA piller veya şarj edilebilir NiMH piller kullanıyorsanız değiştirin."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "0100010800ff": {
+        "name": "Toplam tüketim"
+      },
+      "0100010801ff": {
+        "name": "Tüketim tarife 1"
+      },
+      "0100010802ff": {
+        "name": "Tüketim tarife 2"
+      },
+      "0100010803ff": {
+        "name": "Tüketim tarife 3"
+      },
+      "0100010804ff": {
+        "name": "Tüketim tarife 4"
+      },
+      "0100020800ff": {
+        "name": "Toplam üretim"
+      },
+      "0100020801ff": {
+        "name": "Üretim tarife 1"
+      },
+      "0100020802ff": {
+        "name": "Üretim tarife 2"
+      },
+      "0100020803ff": {
+        "name": "Üretim tarife 3"
+      },
+      "0100020804ff": {
+        "name": "Üretim tarife 4"
+      },
+      "0100010800ff_in_k": {
+        "name": "Toplam tüketim (kWh)"
+      },
+      "0100010801ff_in_k": {
+        "name": "Tüketim tarife 1 (kWh)"
+      },
+      "0100010802ff_in_k": {
+        "name": "Tüketim tarife 2 (kWh)"
+      },
+      "0100010803ff_in_k": {
+        "name": "Tüketim tarife 3 (kWh)"
+      },
+      "0100010804ff_in_k": {
+        "name": "Tüketim tarife 4 (kWh)"
+      },
+      "0100020800ff_in_k": {
+        "name": "Toplam üretim (kWh)"
+      },
+      "0100020801ff_in_k": {
+        "name": "Üretim tarife 1 (kWh)"
+      },
+      "0100020802ff_in_k": {
+        "name": "Üretim tarife 2 (kWh)"
+      },
+      "0100020803ff_in_k": {
+        "name": "Üretim tarife 3 (kWh)"
+      },
+      "0100020804ff_in_k": {
+        "name": "Üretim tarife 4 (kWh)"
+      },
+      "0100100700ff": {
+        "name": "Güç (anlık)"
+      },
+      "0100240700ff": {
+        "name": "Güç L1"
+      },
+      "0100380700ff": {
+        "name": "Güç L2"
+      },
+      "01004c0700ff": {
+        "name": "Güç L3"
+      },
+      "0100200700ff": {
+        "name": "Gerilim L1"
+      },
+      "0100340700ff": {
+        "name": "Gerilim L2"
+      },
+      "0100480700ff": {
+        "name": "Gerilim L3"
+      },
+      "01001f0700ff": {
+        "name": "Akım L1"
+      },
+      "0100330700ff": {
+        "name": "Akım L2"
+      },
+      "0100470700ff": {
+        "name": "Akım L3"
+      },
+      "01000e0700ff": {
+        "name": "Şebeke frekansı"
+      },
+      "0100510701ff": {
+        "name": "Gerilim faz farkı L1/L2"
+      },
+      "0100510702ff": {
+        "name": "Gerilim faz farkı L1/L3"
+      },
+      "0100510704ff": {
+        "name": "Akım/Gerilim L1 faz farkı"
+      },
+      "010051070fff": {
+        "name": "Akım/Gerilim L2 faz farkı"
+      },
+      "010051071aff": {
+        "name": "Akım/Gerilim L3 faz farkı"
+      },
+      "node_battery_voltage": {
+        "name": "Düğüm Pili"
+      },
+      "node_temperature": {
+        "name": "Düğüm Sıcaklığı"
+      },
+      "node_avg_rssi": {
+        "name": "Düğüm WiFi Ø RSSI"
+      },
+      "node_avg_lqi": {
+        "name": "Düğüm WiFi Ø sinyal kalitesi"
+      },
+      "node_radio_tx_power": {
+        "name": "Düğüm iletim gücü"
+      },
+      "node_uptime_ms": {
+        "name": "Düğüm Çalışma Süresi"
+      },
+      "node_meter_msg_count_sent": {
+        "name": "Sayaç: Gönderilen düğüm mesajları"
+      },
+      "node_meter_pkg_count_sent": {
+        "name": "Sayaç: Gönderilen düğüm paketleri"
+      },
+      "node_time_in_em0_ms": {
+        "name": "Düğüm EM0 Süresi"
+      },
+      "node_time_in_em1_ms": {
+        "name": "Düğüm EM1 Süresi"
+      },
+      "node_time_in_em2_ms": {
+        "name": "Düğüm EM2 Süresi"
+      },
+      "node_acmp_rx_autolevel_9600": {
+        "name": "Düğüm ACMP rx (9600 Baud)"
+      },
+      "node_invalid_meter_readings_count": {
+        "name": "Sayaç: Geçersiz düğüm okumaları"
+      },
+      "hub_meter_pkg_count_recv": {
+        "name": "Sayaç: Alınan hub paketleri"
+      },
+      "hub_meter_reading_count_recv": {
+        "name": "Sayaç: Alınan hub mesajları"
+      },
+      "hub_meter_corrupt_reading_count_recv": {
+        "name": "Sayaç: Alınan bozuk hub okumaları"
+      },
+      "hub_compression_error_readings_count": {
+        "name": "Sayaç: Hub sıkıştırma hataları"
+      },
+      "battery_estimated": {
+        "name": "Düğüm Pil düzeyi (tahmini)"
+      },
+      "last_seen_ms": {
+        "name": "Düğüm son görülme"
+      },
+      "last_data_ms": {
+        "name": "Düğüm son veri"
+      },
+      "average_rssi": {
+        "name": "Düğüm Ø RSSI"
+      },
+      "pdr": {
+        "name": "Düğüm Paket Teslim Oranı (PDR)"
+      },
+      "lqi": {
+        "name": "Düğüm Bağlantı Kalitesi Göstergesi (LQI)"
+      }
+    },
+    "binary_sensor": {
+      "available": {
+        "name": "Düğüm Durumu",
+        "state": {
+          "on": "Bağlı",
+          "off": "Bağlantı kesildi"
+        }
+      },
+      "updating": {
+        "name": "Etkinlik",
+        "state": {
+          "on": "güncelleniyor",
+          "off": "güncelleme yok (son 30 dakikada)"
+        }
+      }
+    },
+    "switch": {
+      "buildin_webserver": {
+        "name": "Web sunucusu her zaman açık"
+      }
+    },
+    "light": {
+      "bridge_led": {
+        "name": "Köprü LED'i",
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "custom": "Özel renk",
+              "status": "Aygıt yazılımı durumu"
+            }
+          },
+          "last_color": {
+            "name": "Son renk"
+          },
+          "internal_led_brightness": {
+            "name": "Dahili parlaklık değeri"
+          },
+          "is_mqtt_connected": {
+            "name": "Köprü MQTT üzerinden bağlı"
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "battery_type": {
+      "options": {
+        "alkaline_aa": "Alkalin AA (Varsayılan)",
+        "lithium_aa": "Lityum AA (1,5V Li-FeS2)",
+        "nimh_aa": "NiMH AA (Şarj Edilebilir)"
+      }
+    }
+  }
+}
